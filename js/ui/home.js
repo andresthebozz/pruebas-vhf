@@ -2,7 +2,7 @@
 import { h, fill, setTitle, dot } from './components.js';
 import { all, storageStatus } from '../db.js';
 import { pointQuality, qualityColor } from '../quality.js';
-import { runSync } from '../sync.js';
+import { syncAll } from '../sync.js';
 import { toast } from './components.js';
 
 const ESTADO = { borrador: 'Borrador', en_curso: 'En curso', finalizada: 'Finalizada' };
@@ -31,7 +31,7 @@ export async function mount(el) {
     pend ? h('div.banner.amarillo', {}, `Pendiente por subir: ${pend} `,
       h('button.btn', { type: 'button', style: { marginLeft: '8px', minHeight: '40px' }, onclick: async () => {
         toast('Sincronizando…');
-        const r = await runSync();
+        const r = await syncAll();
         toast(r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir` : 'Todo está en Drive'), r.error ? 'rojo' : 'verde');
         mount(el);
       } }, 'Subir ahora')) : null,

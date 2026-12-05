@@ -2,7 +2,8 @@
 import { h, fill, field, toast, setTitle, confirmDialog } from './components.js';
 import { get, put, byTest } from '../db.js';
 import { saveTest, enqueue } from '../store.js';
-import { runSync } from '../sync.js';
+import { syncAll } from '../sync.js';
+import { keepAwake } from '../gps.js';
 import { buildKML } from '../reports/kml.js';
 import { reportFileName } from '../reports/libs.js';
 import { DEFAULT_OBSERVACIONES } from '../model.js';
@@ -21,6 +22,35 @@ export async function queueKML(test) {
   await enqueue('media', id);
 }
 
+const enCurso = new Set();
+
+/**
+ * Sube la prueba en segundo plano: primero datos, fotos y videos; después el KML con
+ * los enlaces de Drive. Si se interrumpe, `kmlPendiente` hace que se retome al abrir la app.
+ */
+export async function subirPrueba(testId, { avisar = true } = {}) {
+  if (enCurso.has(testId)) return;
+  enCurso.add(testId);
+  const stop = keepAwake();
+  try {
+    let r = await syncAll();
+    const test = await get('tests', testId);
+    if (!test) return;
+    if (!r.error && !r.errores && test.kmlPendiente) {
+      await queueKML(test);
+      r = await syncAll();
+      if (!r.error && !r.errores) await put('tests', { ...test, kmlPendiente: false });
+    }
+    if (!avisar) return;
+    if (r.error) toast(`${r.error}. Los datos quedan guardados en el celular.`, 'rojo');
+    else if (r.pendientes) toast(`Quedan ${r.pendientes} elementos por subir; se subirán cuando haya señal.`);
+    else toast(`Prueba ${test.lugar} subida a Drive ✓`, 'verde');
+  } finally {
+    stop();
+    enCurso.delete(testId);
+  }
+}
+
 export async function mount(el, { id }) {
   const test = await get('tests', id);
   if (!test) { location.hash = '#/'; return; }
@@ -34,14 +64,10 @@ export async function mount(el, { id }) {
     test.observaciones = obs.value.trim();
     test.estado = 'finalizada';
     test.rutaPausada = true;
+    test.kmlPendiente = true;
     await saveTest(test);
-    estado.textContent = 'Subiendo a Google Drive…';
-    let r = await runSync({ onProgress: (p) => { if (p.archivo) estado.textContent = `Subiendo ${p.archivo} (${Math.round((p.enviados / p.total) * 100)}%)`; } });
-    await queueKML(test);
-    if (!r.error) r = await runSync();
-    if (r.error) toast(`${r.error}. Los datos quedan guardados en el celular.`, 'rojo');
-    else if (r.pendientes) toast(`Quedan ${r.pendientes} elementos por subir; se subirán cuando haya señal.`);
-    else toast('Prueba finalizada y subida a Drive', 'verde');
+    subirPrueba(id);
+    toast('Prueba finalizada. Se está subiendo a Drive en segundo plano; puede seguir usando la app (el avance se ve arriba).', 'verde');
     location.hash = `#/informes/${id}`;
   };
 

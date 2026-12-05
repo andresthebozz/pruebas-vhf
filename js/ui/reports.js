@@ -1,7 +1,7 @@
 // Informes: lists tests (this phone / Google Drive) and downloads Excel, PDF and KML.
 import { h, fill, setTitle, toast, downloadBlob } from './components.js';
 import { all, get, getSetting } from '../db.js';
-import { api, runSync, pendingCount } from '../sync.js';
+import { api, syncAll, pendingCount } from '../sync.js';
 import { loadReportData } from '../reports/data.js';
 import { buildExcel } from '../reports/excel.js';
 import { buildPDF } from '../reports/pdf.js';
@@ -67,7 +67,7 @@ async function detailView(el, id, preferDrive) {
   };
   const sincronizar = async () => {
     status.textContent = 'Sincronizando…';
-    const r = await runSync();
+    const r = await syncAll();
     status.textContent = r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir` : 'Todo está en Drive');
   };
   const abrirDrive = async () => {

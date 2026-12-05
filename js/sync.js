@@ -99,6 +99,27 @@ async function process(item, fetchImpl, onProgress) {
   }
 }
 
+const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido' };
+
+async function itemName(item) {
+  if (item.kind === 'media') return (await get('media', item.refId))?.name || 'Archivo';
+  if (item.kind === 'point') { const p = await get('points', item.refId); return p ? `Punto ${p.numero ?? ''}`.trim() : LABEL.point; }
+  return LABEL[item.kind];
+}
+
+// ---- estado global de la subida (para mostrarlo en cualquier pantalla) ----
+const listeners = new Set();
+let state = { activo: false };
+function emit(patch) {
+  state = { ...state, ...patch };
+  listeners.forEach((cb) => { try { cb(state); } catch { /* ignore */ } });
+}
+/** Subscribes to upload state {activo, actual, total, nombre, pct}. Returns unsubscribe. */
+export function onSyncChange(cb) {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
 let running = null;
 
 /** Uploads everything pending. Returns {subidos, pendientes, errores, error?}. */
@@ -112,7 +133,9 @@ export function runSync({ onProgress, fetch: fetchImpl = globalThis.fetch.bind(g
       .filter((q) => !q.nextTry || q.nextTry <= now)
       .sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || (a.creado || 0) - (b.creado || 0));
     let subidos = 0, errores = 0;
-    for (const item of items) {
+    for (const [i, item] of items.entries()) {
+      const nombre = await itemName(item);
+      onProgress?.({ actual: i + 1, total: items.length, nombre });
       try {
         await process(item, fetchImpl, onProgress);
         const latest = await get('queue', item.id);
@@ -132,9 +155,40 @@ export function runSync({ onProgress, fetch: fetchImpl = globalThis.fetch.bind(g
   return running;
 }
 
+let all_ = null;
+
+/** Runs sync rounds until nothing due is left (items added meanwhile are included). Shares one run. */
+export function syncAll({ fetch: fetchImpl, onProgress } = {}) {
+  if (all_) return all_;
+  all_ = (async () => {
+    let subidos = 0, errores = 0, r;
+    emit({ activo: true, actual: 0, total: 0, nombre: '', pct: null });
+    const progress = (p) => {
+      if (p.actual) emit({ actual: p.actual, total: p.total, nombre: p.nombre, pct: null });
+      else if (p.archivo) emit({ pct: Math.round((p.enviados / p.total) * 100) });
+      onProgress?.(p);
+    };
+    for (let round = 0; round < 10; round++) {
+      r = await runSync({ onProgress: progress, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+      subidos += r.subidos; errores += r.errores;
+      if (r.error || r.errores || !r.subidos) break;
+      const now = Date.now();
+      if (!(await all('queue')).some((q) => !q.nextTry || q.nextTry <= now)) break;
+    }
+    return { ...r, subidos, errores };
+  })().finally(() => { all_ = null; emit({ activo: false }); });
+  return all_;
+}
+
+/** Uploads in the background now (if online). Never throws. */
+export function syncSoon() {
+  if (globalThis.navigator?.onLine === false) return Promise.resolve(null);
+  return syncAll().catch(() => null);
+}
+
 /** Starts automatic sync when the app opens and whenever the connection returns. */
 export function autoSync(onDone) {
-  const go = () => { if (navigator.onLine) runSync().then(onDone).catch(() => {}); };
+  const go = () => { if (navigator.onLine) syncAll().then(onDone).catch(() => {}); };
   window.addEventListener('online', go);
   setTimeout(go, 1500);
 }

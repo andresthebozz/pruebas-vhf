@@ -1,18 +1,36 @@
 // Foto de pantalla → valores precargados (dBm del radio, coordenadas del Garmin).
-// The photo is kept as evidence; values stay highlighted until the user confirms.
+// Only the photo whose reading was used is kept as evidence (one per field; a retake
+// replaces it). Values stay highlighted until the user confirms.
 import { h, toast } from './components.js';
 import { capturePhoto, resizeImage, mediaName } from '../camera.js';
 import { readScreen, extractDbm, extractGarmin } from '../ocr.js';
 import { formatDMS } from '../coords.js';
 import { addMedia } from './pointMedia.js';
+import { del } from '../db.js';
 
-async function shoot(point, label) {
+const kept = new Map(); // field → media id of the photo used for it
+
+/** Photo → first successful extraction (tries a second, larger pass). Returns {blob, value} or null. */
+async function shoot(label, extract) {
   const file = await capturePhoto();
   if (!file) return null;
   const blob = await resizeImage(file, 1600, 0.9);
-  await addMedia(point, 'pantalla', blob, mediaName(point, 'pantalla', new Date(), point.phone || point.garmin, 'image/jpeg'));
   toast(`Leyendo ${label}…`);
-  return readScreen(blob);
+  for (const px of [2000, 2400]) {
+    const value = extract((await readScreen(blob, px)).text);
+    if (value !== null) return { blob, value };
+  }
+  return { blob, value: null };
+}
+
+async function keep(point, field, blob) {
+  const prev = kept.get(field);
+  if (prev && point.media.includes(prev)) {
+    await del('media', prev);
+    point.media = point.media.filter((m) => m !== prev);
+  }
+  const rec = await addMedia(point, 'pantalla', blob, mediaName(point, 'pantalla', new Date(), point.phone || point.garmin, 'image/jpeg'));
+  kept.set(field, rec.id);
 }
 
 function confirmButton(inputs) {
@@ -29,10 +47,11 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
       type: 'button', 'aria-label': 'Leer dBm de una foto',
       onclick: async () => {
         try {
-          const r = await shoot(point, 'el nivel de señal');
+          const r = await shoot('el nivel de señal', extractDbm);
           if (!r) return;
-          const v = extractDbm(r.text);
-          if (v === null) return toast('No se pudo leer el dBm. Escríbalo a mano.', 'rojo');
+          const v = r.value;
+          if (v === null) return toast('No se pudo leer el dBm. Acerque más el celular a la pantalla o escríbalo a mano.', 'rojo');
+          await keep(point, `dbm${i}`, r.blob);
           markPending(input, String(Math.abs(v)));
           toast('Leído de la foto — confirme el valor (toque el campo y Enter, o corríjalo)');
         } catch (e) { toast(e.message, 'rojo'); }
@@ -47,10 +66,11 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
       type: 'button',
       onclick: async () => {
         try {
-          const r = await shoot(point, 'la pantalla del Garmin');
+          const r = await shoot('la pantalla del Garmin', (t) => extractGarmin(t, point.phone));
           if (!r) return;
-          const g = extractGarmin(r.text);
-          if (!g) return toast('No se pudieron leer las coordenadas. Escríbalas a mano.', 'rojo');
+          const g = r.value;
+          if (!g) return toast('No se pudieron leer las coordenadas. Tome la foto más de cerca, que la pantalla del Garmin llene casi toda la foto, o escríbalas a mano.', 'rojo');
+          await keep(point, 'garmin', r.blob);
           point.hemi.lat = g.lat < 0 ? 'S' : 'N';
           point.hemi.lon = g.lon < 0 ? 'W' : 'E';
           markPending(gLat, formatDMS(g.lat, 'lat').replace(/ [NS]$/, ''));
@@ -61,7 +81,7 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           box.replaceChildren(h('div.banner.amarillo', {}, 'Leído de la foto — revise y confirme.'), confirmButton(pend));
         } catch (e) { toast(e.message, 'rojo'); }
       },
-    }, '📷 Leer pantalla del Garmin'), box);
+    }, '📷 Leer pantalla del Garmin'), h('div.muted', {}, 'Tome la foto de cerca y de frente: que la pantalla llene casi toda la foto.'), box);
   }
 
   // Editing a highlighted field by hand counts as confirming it.

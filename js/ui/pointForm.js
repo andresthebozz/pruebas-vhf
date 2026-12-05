@@ -145,6 +145,7 @@ export async function mount(el, { id, pid }) {
     const prev = await getSetting('ultimoNumero', null);
     if (!Number.isFinite(prev) || point.numero > prev) await setSetting('ultimoNumero', point.numero);
     toast(`Punto ${point.numero} guardado`, 'verde');
+    import('../sync.js').then((m) => m.syncSoon());
     location.hash = `#/prueba/${id}`;
   };
 

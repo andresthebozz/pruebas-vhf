@@ -1,7 +1,8 @@
 // Hash router: mounts one screen at a time into <main id="app">.
 import { openDB } from './db.js';
 import { h, toast } from './ui/components.js';
-import { autoSync } from './sync.js';
+import { autoSync, onSyncChange } from './sync.js';
+import { all } from './db.js';
 
 const routes = [
   [/^#?\/?$/, () => import('./ui/home.js')],
@@ -41,9 +42,26 @@ async function render() {
 await openDB();
 window.addEventListener('hashchange', render);
 render();
-autoSync((r) => {
-  if (r && r.subidos && !r.errores) toast(`Subido a Drive: ${r.subidos}`, 'verde');
+// Upload indicator in the header, visible on every screen.
+const badge = document.getElementById('subida');
+onSyncChange((st) => {
+  badge.hidden = !st.activo;
+  if (!st.activo) return;
+  badge.textContent = st.total
+    ? `⬆ ${st.actual} de ${st.total}${st.pct !== null && st.pct !== undefined ? ` · ${st.pct}%` : ''}`
+    : '⬆ Subiendo…';
+  badge.title = st.nombre || '';
+});
+
+autoSync(async (r) => {
   if ((location.hash || '#/') === '#/') render();
+  if (!r || r.error || r.errores) return;
+  // Finished tests whose KML was not uploaded yet (app closed mid-upload).
+  const pendientes = (await all('tests')).filter((t) => t.kmlPendiente);
+  if (pendientes.length) {
+    const { subirPrueba } = await import('./ui/finish.js');
+    for (const t of pendientes) await subirPrueba(t.id);
+  }
 });
 
 // On localhost the service worker is skipped (fresh files while developing) unless ?sw=1.
