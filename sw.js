@@ -1,6 +1,6 @@
 // Service worker: app shell cache-first (works offline), map tiles
 // stale-while-revalidate, everything else (Apps Script, geocoding) network-only.
-const VERSION = 'vhf-v3';
+const VERSION = 'vhf-v4';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',

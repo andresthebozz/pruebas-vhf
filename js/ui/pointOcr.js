@@ -23,19 +23,19 @@ async function shoot(label, extract) {
   return { blob, value: null };
 }
 
-async function keep(point, field, blob) {
+async function keep(point, field, blob, tipo) {
   const prev = kept.get(field);
   if (prev && point.media.includes(prev)) {
     await del('media', prev);
     point.media = point.media.filter((m) => m !== prev);
   }
-  const rec = await addMedia(point, 'pantalla', blob, mediaName(point, 'pantalla', new Date(), point.phone || point.garmin, 'image/jpeg'));
+  const rec = await addMedia(point, 'pantalla', blob, mediaName(point, tipo, new Date(), point.phone || point.garmin, 'image/jpeg'));
   kept.set(field, rec.id);
 }
 
-function confirmButton(inputs) {
-  const btn = h('button.btn', { type: 'button' }, '✓ Confirmar valores leídos');
-  btn.onclick = () => { inputs.forEach((i) => i.classList.remove('pendiente')); btn.remove(); };
+function confirmButton(inputs, done) {
+  const btn = h('button.btn.primary.confirmar', { type: 'button' }, '✓ Confirmar coordenadas');
+  btn.onclick = () => { inputs.forEach((i) => i.classList.remove('pendiente')); btn.remove(); done?.(); };
   return btn;
 }
 
@@ -51,7 +51,7 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           if (!r) return;
           const v = r.value;
           if (v === null) return toast('No se pudo leer el dBm. Acerque más el celular a la pantalla o escríbalo a mano.', 'rojo');
-          await keep(point, `dbm${i}`, r.blob);
+          await keep(point, `dbm${i}`, r.blob, 'radio');
           markPending(input, String(Math.abs(v)));
           toast('Leído de la foto — confirme el valor (toque el campo y Enter, o corríjalo)');
         } catch (e) { toast(e.message, 'rojo'); }
@@ -62,6 +62,8 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
   const gSlot = el.querySelector('[data-ocr-garmin]');
   if (gSlot) {
     const box = h('div', {});
+    const confirmBox = h('div', {});
+    (gAlt.closest('label') || gAlt).after(confirmBox);
     gSlot.append(h('button.btn', {
       type: 'button',
       onclick: async () => {
@@ -70,15 +72,16 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           if (!r) return;
           const g = r.value;
           if (!g) return toast('No se pudieron leer las coordenadas. Tome la foto más de cerca, que la pantalla del Garmin llene casi toda la foto, o escríbalas a mano.', 'rojo');
-          await keep(point, 'garmin', r.blob);
+          await keep(point, 'garmin', r.blob, 'gps');
           point.hemi.lat = g.lat < 0 ? 'S' : 'N';
           point.hemi.lon = g.lon < 0 ? 'W' : 'E';
-          markPending(gLat, formatDMS(g.lat, 'lat').replace(/ [NS]$/, ''));
-          markPending(gLon, formatDMS(g.lon, 'lon').replace(/ [EW]$/, ''));
+          markPending(gLat, formatDMS(g.lat, 'lat').replace(/ [NS]$/, ''), { boton: false });
+          markPending(gLon, formatDMS(g.lon, 'lon').replace(/ [EW]$/, ''), { boton: false });
           const pend = [gLat, gLon];
-          if (g.alt !== null) { markPending(gAlt, String(g.alt)); pend.push(gAlt); }
+          if (g.alt !== null) { markPending(gAlt, String(g.alt), { boton: false }); pend.push(gAlt); }
           readGarmin();
-          box.replaceChildren(h('div.banner.amarillo', {}, 'Leído de la foto — revise y confirme.'), confirmButton(pend));
+          box.replaceChildren(h('div.banner.amarillo', {}, 'Leído de la foto — revise las coordenadas y toque “✓ Confirmar coordenadas” (abajo).'));
+          confirmBox.replaceChildren(confirmButton(pend, () => box.replaceChildren()));
         } catch (e) { toast(e.message, 'rojo'); }
       },
     }, '📷 Leer pantalla del Garmin'), h('div.muted', {}, 'Tome la foto de cerca y de frente: que la pantalla llene casi toda la foto.'), box);

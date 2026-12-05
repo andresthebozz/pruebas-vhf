@@ -117,3 +117,5 @@ dialog .row { margin-top: 14px; }
 .icon-btn { min-width: var(--tap); min-height: var(--tap); border-radius: 10px; border: 2px solid var(--line); background: #fff; font-size: 22px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 15px; }
 .kv b { color: var(--muted); font-weight: 600; }
+
+.btn.confirmar, button.confirmar { background: var(--verde, #1e8e3e); color: #fff; border-color: transparent; white-space: nowrap; margin: 6px 0; }

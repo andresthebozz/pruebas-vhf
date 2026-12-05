@@ -10,11 +10,24 @@ import { thresholds } from '../settings.js';
 
 const LEVEL_TEXT = { ok: 'Coinciden', amarillo: 'Diferencia de', rojo: 'Diferencia de' };
 
-/** Marks an input as filled from a photo: yellow until the user confirms or edits it. */
-export function markPending(input, value) {
+/**
+ * Marks an input as filled from a photo: yellow until the user confirms or edits it.
+ * Adds a "✓ Confirmar" button next to it unless `boton` is false (confirmed as a group).
+ */
+export function markPending(input, value, { boton = true } = {}) {
   input.value = value;
   input.classList.add('pendiente');
   input.dispatchEvent(new Event('input'));
+  if (!boton || input.parentNode?.querySelector(':scope > button.confirmar')) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn confirmar';
+  btn.textContent = '✓ Confirmar';
+  btn.onclick = () => { input.classList.remove('pendiente'); btn.remove(); };
+  input.after(btn);
+  // Editing the value by hand also confirms it.
+  const obs = new MutationObserver(() => { if (!input.classList.contains('pendiente')) { btn.remove(); obs.disconnect(); } });
+  obs.observe(input, { attributes: true, attributeFilter: ['class'] });
 }
 
 export async function mount(el, { id, pid }) {

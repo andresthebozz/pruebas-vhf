@@ -134,27 +134,39 @@ export async function buildPDF({ test, points, photos = [], routeImage = null })
   doc.text(`Contacto: ${test.contacto || ''}`, M, y + 10);
   doc.text('Revisado por', W - M - 75, y + 5);
 
-  // Photo record: 2×2 per page
-  const withPhotos = sorted.flatMap((p) => photos.filter((x) => x.pointId === p.id).map((ph) => ({ p, ph })));
-  if (withPhotos.length) {
-    const cellW = (W - 3 * M) / 2, cellH = (H - 3 * M - 20) / 2;
-    for (let i = 0; i < withPhotos.length; i++) {
-      if (i % 4 === 0) {
+  // Photo record: one row per point — site, GPS (Garmin), radio (dBm)
+  const USOS = [['sitio', 'Foto del sitio'], ['gps', 'GPS (Garmin)'], ['radio', 'Radio (dBm)']];
+  const conFotos = sorted.filter((p) => photos.some((x) => x.pointId === p.id));
+  if (conFotos.length) {
+    const labelW = 28, gap = 4;
+    const cellW = (W - 2 * M - labelW - 2 * gap) / 3;
+    const rowH = 62;
+    let yy = H;
+    for (const p of conFotos) {
+      if (yy + rowH > H - M - 6) {
         doc.addPage();
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(12);
         doc.text('Registro fotográfico', M, M + 4);
+        doc.setFontSize(9);
+        USOS.forEach(([, t], j) => doc.text(t, M + labelW + j * (cellW + gap) + cellW / 2, M + 11, { align: 'center' }));
+        yy = M + 14;
       }
-      const { p, ph } = withPhotos[i];
-      const col = i % 2, rowI = Math.floor((i % 4) / 2);
-      const x = M + col * (cellW + M), yy = M + 10 + rowI * (cellH + M);
-      const { width, height } = await imageSize(ph.blob);
-      const scale = Math.min(cellW / width, (cellH - 8) / height);
-      const jpg = ph.blob.type === 'image/jpeg' ? ph.blob : await toJpeg(ph.blob);
-      doc.addImage(await blobToDataURL(jpg), 'JPEG', x, yy, width * scale, height * scale);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.text(`Punto ${p.numero}${p.nombre ? ' – ' + p.nombre : ''}`, x, yy + height * scale + 4);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(doc.splitTextToSize(`${p.numero}${p.nombre ? ' ' + p.nombre : ''}`, labelW - 2), M, yy + 5);
+      for (const [j, [uso]] of USOS.entries()) {
+        const ph = photos.find((x) => x.pointId === p.id && x.uso === uso);
+        if (!ph) continue;
+        const { width, height } = await imageSize(ph.blob);
+        const scale = Math.min(cellW / width, (rowH - 4) / height);
+        const jpg = ph.blob.type === 'image/jpeg' ? ph.blob : await toJpeg(ph.blob);
+        const x = M + labelW + j * (cellW + gap) + (cellW - width * scale) / 2;
+        doc.addImage(await blobToDataURL(jpg), 'JPEG', x, yy, width * scale, height * scale);
+      }
+      doc.setDrawColor(200);
+      doc.line(M, yy + rowH - 1, W - M, yy + rowH - 1);
+      yy += rowH;
     }
   }
 

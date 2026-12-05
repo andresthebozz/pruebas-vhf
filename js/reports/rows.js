@@ -48,3 +48,22 @@ export function pointRow(test, point) {
     observacion: point.observacion || '',
   };
 }
+
+const USOS = [
+  ['sitio', (m) => m.kind === 'foto'],
+  ['gps', (m) => /_gps_/.test(m.name || '')],
+  ['radio', (m) => /_radio_/.test(m.name || '')],
+];
+
+/** Photos for the report: per point at most one of each — site, GPS (Garmin) screen, radio (dBm) screen. */
+export function reportPhotos(points, media) {
+  const out = [];
+  for (const p of points) {
+    const mine = media.filter((m) => m.pointId === p.id && (m.mime || 'image/').startsWith('image/'));
+    for (const [uso, match] of USOS) {
+      const m = mine.find(match);
+      if (m) out.push({ pointId: p.id, uso, m });
+    }
+  }
+  return out;
+}

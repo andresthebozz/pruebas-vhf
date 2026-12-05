@@ -170,25 +170,25 @@ export async function buildExcel({ test, points, photos = [], routeImage = null 
   ws.mergeCells(row, half + 1, row, last);
   ws.getCell(row, half + 1).value = test.contacto || '';
 
-  // Fotos
-  const wf = wb.addWorksheet('Fotos');
-  wf.columns = [{ width: 45 }, { width: 45 }];
-  let fr = 1;
+  // Fotos: una fila por punto — sitio, GPS (Garmin) y radio (dBm)
+  const wf = wb.addWorksheet('Fotos', { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const USOS = [['sitio', 'Foto del sitio'], ['gps', 'GPS (Garmin)'], ['radio', 'Radio (dBm)']];
+  wf.columns = [{ width: 22 }, ...USOS.map(() => ({ width: 34 }))];
+  wf.addRow(['Punto', ...USOS.map(([, t]) => t)]).eachCell(headerStyle);
+  let fr = 2;
   for (const p of sorted) {
-    const ph = photos.filter((x) => x.pointId === p.id).slice(0, 4);
+    const ph = photos.filter((x) => x.pointId === p.id);
     if (!ph.length) continue;
-    wf.mergeCells(fr, 1, fr, 2);
-    wf.getCell(fr, 1).value = `Punto ${p.numero}${p.nombre ? ' – ' + p.nombre : ''}`;
-    headerStyle(wf.getCell(fr, 1));
-    fr++;
-    for (let i = 0; i < ph.length; i += 2) {
-      let maxH = 0;
-      for (let j = 0; j < 2 && i + j < ph.length; j++) {
-        maxH = Math.max(maxH, await addPicture(wb, wf, ph[i + j].blob, { col: j, row: fr - 1 }, 300));
-      }
-      wf.getRow(fr).height = maxH * 0.75 + 6;
-      fr++;
+    const c = wf.getCell(fr, 1);
+    c.value = `${p.numero}${p.nombre ? ' ' + p.nombre : ''}`;
+    c.alignment = { vertical: 'middle', wrapText: true };
+    c.font = { bold: true };
+    let maxH = 0;
+    for (const [j, [uso]] of USOS.entries()) {
+      const x = ph.find((f) => f.uso === uso);
+      if (x) maxH = Math.max(maxH, await addPicture(wb, wf, x.blob, { col: j + 1 + 0.05, row: fr - 1 + 0.05 }, 230));
     }
+    wf.getRow(fr).height = maxH * 0.75 + 8;
     fr++;
   }
 
