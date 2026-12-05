@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Código del servidor — Pruebas VHF</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; color: #1b2733; }
+  button { font-size: 18px; padding: 12px 22px; background: #1565c0; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+  #ok { color: #1e7d32; font-weight: bold; margin-left: 12px; }
+  textarea { width: 100%; height: 50vh; font: 12px ui-monospace, Menlo, monospace; margin-top: 16px; }
+</style>
+</head>
+<body>
+<h1>Código del servidor (Google Apps Script)</h1>
+<p>Toque <b>Copiar todo</b> y péguelo en el editor de Apps Script, reemplazando lo que haya. Siga la guía paso a paso.</p>
+<p><button id="copiar" disabled>Copiar todo</button><span id="ok"></span></p>
+<textarea id="codigo" readonly>Cargando…</textarea>
+<script>
+  const ta = document.getElementById('codigo');
+  const btn = document.getElementById('copiar');
+  const ok = document.getElementById('ok');
+  fetch('servidor.txt', { cache: 'no-store' }).then((r) => r.text()).then((t) => { ta.value = t; btn.disabled = false; })
+    .catch(() => { ta.value = 'No se pudo cargar. Revise la conexión y recargue la página.'; });
+  btn.onclick = async () => {
+    ta.select();
+    try { await navigator.clipboard.writeText(ta.value); } catch { document.execCommand('copy'); }
+    ok.textContent = `Copiado ✓ (${ta.value.split('\n').length} líneas)`;
+  };
+</script>
+</body>
+</html>

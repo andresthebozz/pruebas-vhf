@@ -1,7 +1,8 @@
 // Ajustes: server connection and Garmin-vs-phone thresholds.
 import { h, fill, field, toast, setTitle } from './components.js';
 import { loadSettings, saveSettings } from '../settings.js';
-import { parseConfig } from '../config.js';
+import { parseConfig, encodeConfig } from '../config.js';
+import { api } from '../sync.js';
 
 export async function mount(el) {
   setTitle('Ajustes', '#/');
@@ -32,22 +33,37 @@ export async function mount(el) {
       return;
     }
     await saveSettings({ serverUrl: url.value.trim(), clave: clave.value, umbralAmarillo: a, umbralRojo: r, umbralAltura: al });
-    toast('Ajustes guardados', 'verde');
+    if (!url.value.trim()) { toast('Ajustes guardados', 'verde'); return; }
+    toast('Guardado. Probando conexión…');
+    try {
+      await api('ping');
+      toast('Conectado con Google Drive ✓', 'verde');
+    } catch (e) {
+      toast(`Guardado, pero no conecta: ${e.message}`, 'rojo');
+    }
+  };
+
+  const compartir = async () => {
+    if (!url.value.trim() || !clave.value) { toast('Primero llene la dirección y la clave.', 'rojo'); return; }
+    const codigo = encodeConfig({ serverUrl: url.value.trim(), clave: clave.value });
+    try { await navigator.clipboard.writeText(codigo); toast('Código copiado. Envíelo solo a quien use la app.', 'verde'); }
+    catch { pegar.value = codigo; pegar.select(); toast('Copie el código del recuadro.', 'verde'); }
   };
 
   fill(el, 
     h('section.card', {},
       h('h2', {}, 'Conexión con Google Drive'),
-      field('Código de configuración', pegar, 'Pegue el texto que muestra la página de configuración del servidor.'),
+      field('Código de configuración', pegar, 'Pegue el texto que empieza con vhf1: (sale en la hoja: Pruebas VHF → Configurar).'),
       h('button.btn', { type: 'button', onclick: aplicarCodigo }, 'Usar código'),
       field('Dirección del servidor', url),
-      field('Clave', clave)),
+      field('Clave', clave),
+      h('button.btn', { type: 'button', onclick: compartir }, 'Copiar código para otro celular')),
     h('section.card', {},
       h('h2', {}, 'Comparación Garmin vs. celular'),
       h('div.row', {},
         field('Amarillo desde (m)', amarillo),
         field('Rojo desde (m)', rojo),
         field('Aviso de altura (m)', altura))),
-    h('button.btn.primary.big', { type: 'button', onclick: guardar }, 'Guardar'),
+    h('button.btn.primary.big', { type: 'button', onclick: guardar }, 'Guardar y probar conexión'),
   );
 }

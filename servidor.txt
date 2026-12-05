@@ -1,0 +1,364 @@
+/**
+ * Pruebas de Cobertura VHF — servidor en Google Apps Script.
+ *
+ * Va pegado en el editor de Apps Script de una hoja de cálculo de Google
+ * (Extensiones → Apps Script). Recibe los datos de la app, los escribe en las
+ * hojas "Pruebas", "Puntos", "Ruta" y "Archivos", y guarda fotos y videos en
+ * Drive dentro de la carpeta "Pruebas de Cobertura VHF".
+ *
+ * Configuración: en la hoja, menú "Pruebas VHF → Configurar" (pide la clave y la
+ * dirección /exec y muestra el código para la app). Se guarda en las propiedades
+ * del script:
+ *   CLAVE              clave compartida con la app
+ *   SERVER_URL         dirección /exec de la aplicación web
+ *   APP_ORIGIN         (opcional) dirección de la app; por defecto la publicada
+ *   COMPARTIR_ENLACE   (opcional) "true" para que fotos e informes se vean con el enlace
+ */
+
+var ROOT_NAME = 'Pruebas de Cobertura VHF';
+var MAX_MEAS = 8;
+var APP_ORIGIN_DEFAULT = 'https://andresthebozz.github.io';
+
+var HEADERS = {
+  Pruebas: ['ID', 'Tipo', 'Fecha', 'Lugar', 'Cliente', 'Campo/Sector', 'Tipo de sistema', 'Repetidor (marca y modelo)', 'Banda',
+    'Zona', 'Repetidores', 'Grupos', 'Elaborado por', 'Contacto', 'Estado', 'Observaciones', 'Carpeta', 'Actualizado', 'Datos (JSON)'],
+  Puntos: (function () {
+    var h = ['ID', 'Prueba ID', 'Lugar', 'Número', 'Nombre', 'Hora', 'Lat Garmin', 'Lon Garmin', 'Alt Garmin',
+      'Lat Celular', 'Lon Celular', 'Alt Celular', 'Precisión (m)', 'Diferencia (m)'];
+    for (var i = 1; i <= MAX_MEAS; i++) h.push('Medición ' + i, 'dBm ' + i, 'Calidad ' + i);
+    return h.concat(['Pánico', 'GPS radio', 'Observación', 'Fotos', 'Datos (JSON)']);
+  })(),
+  Ruta: ['Prueba ID', 'Seq', 'Hora', 'Lat', 'Lon', 'Alt', 'Precisión'],
+  Archivos: ['Media ID', 'Prueba ID', 'Punto ID', 'Tipo', 'Nombre', 'Drive ID', 'Enlace', 'Fecha'],
+};
+
+// ---------- entry points ----------
+
+function doPost(e) {
+  try {
+    var body = JSON.parse(e.postData.contents);
+    checkClave_(body.clave);
+    return json_(dispatch_(body));
+  } catch (err) {
+    return json_({ ok: false, error: String(err.message || err) });
+  }
+}
+
+function doGet(e) {
+  try {
+    var p = e.parameter || {};
+    checkClave_(p.clave);
+    return json_(dispatch_(p));
+  } catch (err) {
+    return json_({ ok: false, error: String(err.message || err) });
+  }
+}
+
+// ---------- configuración (menú de la hoja) ----------
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Pruebas VHF')
+    .addItem('Configurar', 'configurar')
+    .addItem('Ver código para la app', 'verCodigo')
+    .addToUi();
+}
+
+/** Pide la clave y la dirección /exec, las guarda y muestra el código para la app. */
+function configurar() {
+  var ui = SpreadsheetApp.getUi();
+  var props = PropertiesService.getScriptProperties();
+  var actual = prop_('CLAVE');
+  var r1 = ui.prompt('Paso 1 de 2 — Clave',
+    (actual ? 'Ya hay una clave guardada. Déjelo vacío para conservarla, o escriba una nueva.\n\n' : '') +
+    'Invente una clave (por ejemplo huila-vhf-2026). Se pide una sola vez en cada celular.', ui.ButtonSet.OK_CANCEL);
+  if (r1.getSelectedButton() !== ui.Button.OK) return;
+  var clave = r1.getResponseText().trim() || actual;
+  if (!clave) { ui.alert('Falta la clave. Vuelva a usar Pruebas VHF → Configurar.'); return; }
+
+  var r2 = ui.prompt('Paso 2 de 2 — Dirección de la aplicación web',
+    'Pegue la dirección que copió en Implementar → Gestionar implementaciones.\nDebe empezar con https://script.google.com y terminar en /exec.',
+    ui.ButtonSet.OK_CANCEL);
+  if (r2.getSelectedButton() !== ui.Button.OK) return;
+  var url = r2.getResponseText().trim();
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) {
+    ui.alert('Esa dirección no sirve: debe empezar con https://script.google.com y terminar en /exec ' +
+      '(no en /dev). Cópiela con el botón Copiar en Implementar → Gestionar implementaciones y vuelva a intentarlo.');
+    return;
+  }
+  props.setProperty('CLAVE', clave);
+  props.setProperty('SERVER_URL', url);
+  verCodigo();
+}
+
+/** Muestra el código vhf1: en una ventana con botón Copiar. */
+function verCodigo() {
+  var cfg = mostrarConfiguracion();
+  var html = '<div style="font-family:Arial,sans-serif">' +
+    '<p><b>Listo.</b> Copie este código y péguelo en la app: <b>Ajustes → Código de configuración → Usar código → Guardar</b>.</p>' +
+    '<textarea id="c" readonly style="width:100%;height:110px;font-size:13px">' + cfg + '</textarea>' +
+    '<p><button style="font-size:16px;padding:8px 16px" onclick="var t=document.getElementById(\'c\');t.select();' +
+    'navigator.clipboard.writeText(t.value).then(function(){document.getElementById(\'ok\').textContent=\'Copiado ✓\'})">Copiar</button> ' +
+    '<span id="ok"></span></p>' +
+    '<p style="color:#a33">El código lleva la clave: compártalo solo con quien use la app.</p></div>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(330), 'Código para la app');
+}
+
+/** Devuelve (y escribe en el registro) el código vhf1: con la dirección /exec y la clave. */
+function mostrarConfiguracion() {
+  var url = prop_('SERVER_URL') || ScriptApp.getService().getUrl();
+  var cfg = 'vhf1:' + Utilities.base64Encode(JSON.stringify({ serverUrl: url, clave: prop_('CLAVE') }), Utilities.Charset.UTF_8);
+  Logger.log('Código para la app:\n\n' + cfg);
+  return cfg;
+}
+
+function dispatch_(b) {
+  switch (b.action) {
+    case 'ping': return { ok: true };
+    case 'upsertTest': return upsertTest_(b.test);
+    case 'upsertPoints': return upsertPoints_(b.testId, b.points);
+    case 'appendTrack': return appendTrack_(b.testId, b.fixes || []);
+    case 'startUpload': return startUpload_(b);
+    case 'finishUpload': return finishUpload_(b);
+    case 'getTests': return getTests_();
+    case 'getTest': return getTest_(b.id);
+    case 'getMedia': return getMedia_(b.driveId);
+    default: throw new Error('Acción desconocida: ' + b.action);
+  }
+}
+
+// ---------- helpers ----------
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function prop_(k) {
+  return PropertiesService.getScriptProperties().getProperty(k) || '';
+}
+
+function checkClave_(c) {
+  var clave = prop_('CLAVE');
+  if (!clave) throw new Error('El servidor no tiene clave. En la hoja use el menú Pruebas VHF → Configurar');
+  if (c !== clave) throw new Error('Clave incorrecta');
+}
+
+function sheet_(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, HEADERS[name].length).setValues([HEADERS[name]]).setFontWeight('bold').setBackground('#0b57d0').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** Writes row at the line whose first column equals key, or appends. */
+function upsertRow_(sh, key, row) {
+  var last = sh.getLastRow();
+  if (last > 1) {
+    var keys = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < keys.length; i++) {
+      if (String(keys[i][0]) === String(key)) {
+        sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+        return i + 2;
+      }
+    }
+  }
+  sh.appendRow(row);
+  return sh.getLastRow();
+}
+
+function rows_(name) {
+  var sh = sheet_(name);
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, HEADERS[name].length).getValues();
+}
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function rootFolder_() {
+  var id = prop_('ROOT_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recreate */ } }
+  var it = DriveApp.getRootFolder().getFoldersByName(ROOT_NAME);
+  var f = it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(ROOT_NAME);
+  PropertiesService.getScriptProperties().setProperty('ROOT_ID', f.getId());
+  return f;
+}
+
+function child_(parent, name) {
+  var it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function testFolder_(test) {
+  var props = PropertiesService.getScriptProperties();
+  var key = 'FOLDER_' + test.id;
+  var id = props.getProperty(key);
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recreate */ } }
+  var f = rootFolder_().createFolder(test.fecha + ' – ' + (test.lugar || 'Sin nombre'));
+  props.setProperty(key, f.getId());
+  return f;
+}
+
+function findTest_(id) {
+  var r = rows_('Pruebas');
+  for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return JSON.parse(r[i][18]);
+  return null;
+}
+
+function dms_(dec, axis) {
+  if (dec === null || dec === undefined || dec === '') return '';
+  var hemi = axis === 'lat' ? (dec < 0 ? 'S' : 'N') : (dec < 0 ? 'W' : 'E');
+  var a = Math.abs(dec), d = Math.floor(a), m = Math.floor((a - d) * 60);
+  var s = Math.round(((a - d) * 3600 - m * 60) * 100) / 100;
+  return d + '°' + m + "'" + s.toFixed(2) + '" ' + hemi;
+}
+
+function haversine_(a, b) {
+  var R = 6371008.8, toR = Math.PI / 180;
+  var dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+  var h = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.pow(Math.sin(dLon / 2), 2);
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function fileUrl_(id) {
+  return 'https://drive.google.com/file/d/' + id + '/view';
+}
+
+// ---------- actions ----------
+
+function upsertTest_(t) {
+  return withLock_(function () {
+    var folder = testFolder_(t);
+    var row = [t.id, t.tipo === 'ruta' ? 'Ruta' : 'Cubrimiento', t.fecha, t.lugar, t.cliente, t.campo, t.tipoSistema, t.repetidorModelo, t.banda,
+      t.zona, (t.repetidores || []).map(function (r) { return r.nombre; }).join(', '), (t.grupos || []).join(' / '),
+      t.elaboradoPor, t.contacto, t.estado, t.observaciones, folder.getUrl(), new Date(), JSON.stringify(t)];
+    upsertRow_(sheet_('Pruebas'), t.id, row);
+    return { ok: true, folderId: folder.getId(), folderUrl: folder.getUrl() };
+  });
+}
+
+function pointRow_(test, p, fotos) {
+  var labels = test && test.tipo === 'ruta' ? ['Medición'] : ((test && test.repetidores) || []).map(function (r) { return r.nombre; });
+  var g = p.garmin || {}, c = p.phone || {};
+  var dif = p.garmin && p.phone ? Math.round(haversine_(p.garmin, p.phone)) : '';
+  var row = [p.id, p.testId, test ? test.lugar : '', p.numero, p.nombre, p.hora,
+    dms_(g.lat, 'lat'), dms_(g.lon, 'lon'), g.alt == null ? '' : g.alt,
+    dms_(c.lat, 'lat'), dms_(c.lon, 'lon'), c.alt == null ? '' : Math.round(c.alt), c.acc == null ? '' : Math.round(c.acc), dif];
+  for (var i = 0; i < MAX_MEAS; i++) {
+    if (i < p.dbm.length) row.push(labels[i] || ('Medición ' + (i + 1)), p.dbm[i], (p.calidad[i] || []).join(' / '));
+    else row.push('', '', '');
+  }
+  return row.concat([p.panico ? 'Sí' : 'No', p.gpsRadio ? 'Sí' : 'No', p.observacion || '', fotos || '', JSON.stringify(p)]);
+}
+
+function photosFor_(pointId) {
+  return rows_('Archivos').filter(function (r) { return String(r[2]) === String(pointId); })
+    .map(function (r) { return r[6]; }).join('\n');
+}
+
+function upsertPoints_(testId, points) {
+  return withLock_(function () {
+    var test = findTest_(testId);
+    var sh = sheet_('Puntos');
+    points.forEach(function (p) { upsertRow_(sh, p.id, pointRow_(test, p, photosFor_(p.id))); });
+    return { ok: true, n: points.length };
+  });
+}
+
+function appendTrack_(testId, fixes) {
+  if (!fixes.length) return { ok: true, n: 0 };
+  return withLock_(function () {
+    var sh = sheet_('Ruta');
+    var existing = {};
+    rows_('Ruta').forEach(function (r) { if (String(r[0]) === String(testId)) existing[r[1]] = true; });
+    var rows = fixes.filter(function (f) { return !existing[f.seq]; })
+      .map(function (f) { return [testId, f.seq, new Date(f.t), f.lat, f.lon, f.alt == null ? '' : f.alt, f.acc == null ? '' : f.acc]; });
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    return { ok: true, n: rows.length };
+  });
+}
+
+function startUpload_(b) {
+  var done = rows_('Archivos').filter(function (r) { return String(r[0]) === String(b.mediaId); })[0];
+  if (done) return { ok: true, done: true, driveId: done[5], url: done[6] };
+  var test = findTest_(b.testId);
+  if (!test) throw new Error('La prueba aún no está en el servidor');
+  var folder = testFolder_(test);
+  if (b.subfolder) folder = child_(folder, b.subfolder);
+  var origin = prop_('APP_ORIGIN') || APP_ORIGIN_DEFAULT;
+  var headers = {
+    Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+    'X-Upload-Content-Type': b.mime || 'application/octet-stream',
+    'X-Upload-Content-Length': String(b.size),
+  };
+  if (origin) headers.Origin = origin;
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
+    method: 'post',
+    contentType: 'application/json; charset=UTF-8',
+    payload: JSON.stringify({ name: b.name, parents: [folder.getId()], mimeType: b.mime }),
+    headers: headers,
+    muteHttpExceptions: true,
+  });
+  var loc = res.getHeaders()['Location'] || res.getHeaders()['location'];
+  if (!loc) throw new Error('Drive no creó la sesión de subida (' + res.getResponseCode() + ')');
+  return { ok: true, uploadUrl: loc };
+}
+
+function finishUpload_(b) {
+  return withLock_(function () {
+    var file = DriveApp.getFileById(b.driveId);
+    if (prop_('COMPARTIR_ENLACE') === 'true') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    var url = fileUrl_(b.driveId);
+    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, b.testId, b.pointId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
+    if (b.pointId) {
+      // Refresh the point's photo links.
+      var sh = sheet_('Puntos');
+      var r = rows_('Puntos');
+      for (var i = 0; i < r.length; i++) {
+        if (String(r[i][0]) === String(b.pointId)) {
+          sh.getRange(i + 2, HEADERS.Puntos.indexOf('Fotos') + 1).setValue(photosFor_(b.pointId));
+          break;
+        }
+      }
+    }
+    return { ok: true, url: url };
+  });
+}
+
+function getTests_() {
+  var tests = rows_('Pruebas').map(function (r) {
+    var t = JSON.parse(r[18]);
+    return { id: t.id, tipo: t.tipo, fecha: t.fecha, lugar: t.lugar, estado: t.estado, carpeta: r[16] };
+  });
+  tests.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+  return { ok: true, tests: tests };
+}
+
+function getTest_(id) {
+  var test = findTest_(id);
+  if (!test) throw new Error('Prueba no encontrada');
+  var points = rows_('Puntos').filter(function (r) { return String(r[1]) === String(id); })
+    .map(function (r) { return JSON.parse(r[r.length - 1]); });
+  var track = rows_('Ruta').filter(function (r) { return String(r[0]) === String(id); })
+    .map(function (r) { return { seq: r[1], t: new Date(r[2]).getTime(), lat: r[3], lon: r[4], alt: r[5] === '' ? null : r[5], acc: r[6] === '' ? null : r[6] }; })
+    .sort(function (a, b) { return a.seq - b.seq; });
+  var media = rows_('Archivos').filter(function (r) { return String(r[1]) === String(id); })
+    .map(function (r) { return { id: r[0], pointId: r[2], kind: r[3], name: r[4], driveId: r[5], url: r[6] }; });
+  var folder = testFolder_(test);
+  return { ok: true, test: test, points: points, track: track, media: media, folderUrl: folder.getUrl() };
+}
+
+function getMedia_(driveId) {
+  var file = DriveApp.getFileById(driveId);
+  var blob = file.getBlob();
+  if (!/^image\//.test(blob.getContentType())) throw new Error('Solo se descargan fotos');
+  if (file.getSize() > 5 * 1024 * 1024) throw new Error('Foto demasiado grande');
+  return { ok: true, mime: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+}
