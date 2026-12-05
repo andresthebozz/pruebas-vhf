@@ -15,9 +15,11 @@ export async function saveTest(test) {
   return test;
 }
 
+/** Saves a point and queues it plus its media files for upload (uploaded media are skipped by sync). */
 export async function savePoint(point) {
   await put('points', point);
   await enqueue('point', point.id);
+  for (const mediaId of point.media || []) await enqueue('media', mediaId);
   return point;
 }
 
