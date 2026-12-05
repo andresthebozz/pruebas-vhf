@@ -1,0 +1,86 @@
+// IndexedDB storage. All data lives on the phone until the server confirms it.
+
+const STORES = {
+  tests: { keyPath: 'id' },
+  points: { keyPath: 'id', index: 'testId' },
+  track: { keyPath: 'seq', autoIncrement: true, index: 'testId' },
+  media: { keyPath: 'id', index: 'testId' },
+  settings: { keyPath: 'key' },
+  queue: { keyPath: 'id' },
+};
+
+let dbPromise = null;
+
+export function openDB(name = 'pruebasVHF') {
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(name, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      for (const [store, cfg] of Object.entries(STORES)) {
+        if (db.objectStoreNames.contains(store)) continue;
+        const os = db.createObjectStore(store, { keyPath: cfg.keyPath, autoIncrement: !!cfg.autoIncrement });
+        if (cfg.index) os.createIndex(cfg.index, cfg.index);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  navigator.storage?.persist?.().catch(() => {});
+  return dbPromise;
+}
+
+function db() {
+  return dbPromise || openDB();
+}
+
+function wrap(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function store(name, mode = 'readonly') {
+  return (await db()).transaction(name, mode).objectStore(name);
+}
+
+/** Stores an object; returns its key (the generated seq for track). */
+export async function put(name, obj) {
+  return wrap((await store(name, 'readwrite')).put(obj));
+}
+
+export async function get(name, id) {
+  return wrap((await store(name)).get(id));
+}
+
+export async function all(name) {
+  return wrap((await store(name)).getAll());
+}
+
+export async function byTest(name, testId) {
+  return wrap((await store(name)).index('testId').getAll(testId));
+}
+
+export async function del(name, id) {
+  return wrap((await store(name, 'readwrite')).delete(id));
+}
+
+export async function getSetting(key, def = undefined) {
+  const row = await get('settings', key);
+  return row === undefined ? def : row.value;
+}
+
+export async function setSetting(key, value) {
+  return put('settings', { key, value });
+}
+
+/** {persisted, freeMB|null, low} — low when less than 200 MB remain. */
+export async function storageStatus() {
+  let persisted = false, freeMB = null;
+  try { persisted = !!(await navigator.storage?.persisted?.()); } catch { /* not supported */ }
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est && est.quota) freeMB = Math.round((est.quota - est.usage) / 1048576);
+  } catch { /* not supported */ }
+  return { persisted, freeMB, low: freeMB !== null && freeMB < 200 };
+}
