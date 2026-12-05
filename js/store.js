@@ -5,7 +5,8 @@ import { put, get, getSetting, setSetting } from './db.js';
 export async function enqueue(kind, refId) {
   const id = `${kind}:${refId}`;
   const prev = await get('queue', id);
-  await put('queue', { id, kind, refId, attempts: prev?.attempts ?? 0, lastError: null, creado: prev?.creado || Date.now() });
+  // ver changes on every enqueue so sync can tell an item was re-queued while it was uploading.
+  await put('queue', { id, kind, refId, attempts: prev?.attempts ?? 0, lastError: null, creado: prev?.creado || Date.now(), ver: `${Date.now()}-${Math.random()}` });
 }
 
 export async function saveTest(test) {

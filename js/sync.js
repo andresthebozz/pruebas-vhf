@@ -1,0 +1,135 @@
+// Upload queue → Google Apps Script (data) and Drive resumable sessions (files).
+// Nothing is marked uploaded until the server confirms it.
+import { get, put, del, all, byTest, getSetting, setSetting } from './db.js';
+
+export const CHUNK = 5 * 1024 * 1024; // multiple of 256 KiB, as Drive requires
+const ORDER = { test: 0, point: 1, track: 2, media: 3 };
+
+export async function pendingCount() {
+  return (await all('queue')).length;
+}
+
+/** Calls the Apps Script web app. text/plain avoids a CORS preflight. */
+export async function api(action, payload = {}, fetchImpl = fetch) {
+  const serverUrl = await getSetting('serverUrl', '');
+  const clave = await getSetting('clave', '');
+  if (!serverUrl) throw new Error('Configure la conexión con Google Drive en Ajustes');
+  const r = await fetchImpl(serverUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ clave, action, ...payload }),
+  });
+  if (!r.ok) throw new Error(`Servidor respondió ${r.status}`);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error del servidor');
+  return j;
+}
+
+function rangeEnd(resp) {
+  const h = resp.headers.get('Range');
+  const m = h && h.match(/bytes=0-(\d+)/);
+  return m ? Number(m[1]) + 1 : null;
+}
+
+async function uploadMedia(rec, fetchImpl, onProgress) {
+  const size = rec.blob.size;
+  if (!rec.driveId) {
+    if (!rec.uploadUrl) {
+      const start = await api('startUpload', {
+        testId: rec.testId, pointId: rec.pointId, mediaId: rec.id, name: rec.name, mime: rec.mime, size,
+        subfolder: rec.kind === 'video' ? 'videos' : rec.kind === 'kml' ? '' : 'fotos',
+      }, fetchImpl);
+      if (start.done) { rec.driveId = start.driveId; rec.url = start.url; } else { rec.uploadUrl = start.uploadUrl; rec.uploadedBytes = 0; }
+      await put('media', rec);
+    } else {
+      // Ask Drive how much it already has.
+      const st = await fetchImpl(rec.uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes */${size}` } });
+      if (st.status === 200 || st.status === 201) rec.driveId = (await st.json()).id;
+      else if (st.status === 308) rec.uploadedBytes = rangeEnd(st) ?? 0;
+      else if (st.status === 404 || st.status === 410) { rec.uploadUrl = null; rec.uploadedBytes = 0; await put('media', rec); return uploadMedia(rec, fetchImpl, onProgress); }
+      await put('media', rec);
+    }
+    let offset = rec.uploadedBytes || 0;
+    while (!rec.driveId) {
+      const end = Math.min(offset + CHUNK, size) - 1;
+      const resp = await fetchImpl(rec.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Range': `bytes ${offset}-${end}/${size}` },
+        body: rec.blob.slice(offset, end + 1),
+      });
+      if (resp.status === 200 || resp.status === 201) {
+        rec.driveId = (await resp.json()).id;
+      } else if (resp.status === 308) {
+        offset = rangeEnd(resp) ?? end + 1;
+        rec.uploadedBytes = offset;
+        onProgress?.({ archivo: rec.name, enviados: offset, total: size });
+      } else {
+        throw new Error(`Drive respondió ${resp.status}`);
+      }
+      await put('media', rec);
+    }
+  }
+  const fin = await api('finishUpload', { testId: rec.testId, pointId: rec.pointId, mediaId: rec.id, driveId: rec.driveId, name: rec.name, kind: rec.kind }, fetchImpl);
+  rec.url = fin.url || rec.url || `https://drive.google.com/file/d/${rec.driveId}/view`;
+  rec.uploaded = true;
+  rec.uploadUrl = null;
+  await put('media', rec);
+}
+
+async function process(item, fetchImpl, onProgress) {
+  if (item.kind === 'test') {
+    const test = await get('tests', item.refId);
+    if (test) await api('upsertTest', { test }, fetchImpl);
+  } else if (item.kind === 'point') {
+    const point = await get('points', item.refId);
+    if (point) await api('upsertPoints', { testId: point.testId, points: [point] }, fetchImpl);
+  } else if (item.kind === 'track') {
+    const sent = await getSetting(`trackSent:${item.refId}`, 0);
+    const fixes = (await byTest('track', item.refId)).filter((f) => f.seq > sent);
+    await api('appendTrack', { testId: item.refId, fixes }, fetchImpl);
+    if (fixes.length) await setSetting(`trackSent:${item.refId}`, Math.max(...fixes.map((f) => f.seq)));
+  } else if (item.kind === 'media') {
+    const rec = await get('media', item.refId);
+    if (rec && !rec.uploaded) await uploadMedia(rec, fetchImpl, onProgress);
+  }
+}
+
+let running = null;
+
+/** Uploads everything pending. Returns {subidos, pendientes, errores, error?}. */
+export function runSync({ onProgress, fetch: fetchImpl = globalThis.fetch.bind(globalThis) } = {}) {
+  if (running) return running;
+  running = (async () => {
+    const serverUrl = await getSetting('serverUrl', '');
+    if (!serverUrl) return { subidos: 0, pendientes: await pendingCount(), errores: 0, error: 'Configure la conexión con Google Drive en Ajustes' };
+    const now = Date.now();
+    const items = (await all('queue'))
+      .filter((q) => !q.nextTry || q.nextTry <= now)
+      .sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || (a.creado || 0) - (b.creado || 0));
+    let subidos = 0, errores = 0;
+    for (const item of items) {
+      try {
+        await process(item, fetchImpl, onProgress);
+        const latest = await get('queue', item.id);
+        // Re-enqueued while uploading (e.g. point edited)? keep it for the next round.
+        if (latest && latest.ver === item.ver) await del('queue', item.id);
+        subidos++;
+      } catch (e) {
+        errores++;
+        const attempts = (item.attempts || 0) + 1;
+        const latest = (await get('queue', item.id)) || item;
+        await put('queue', { ...latest, attempts, lastError: e.message, nextTry: Date.now() + Math.min(600000, 5000 * 2 ** attempts) });
+      }
+      onProgress?.({ subidos, errores, total: items.length });
+    }
+    return { subidos, pendientes: await pendingCount(), errores };
+  })().finally(() => { running = null; });
+  return running;
+}
+
+/** Starts automatic sync when the app opens and whenever the connection returns. */
+export function autoSync(onDone) {
+  const go = () => { if (navigator.onLine) runSync().then(onDone).catch(() => {}); };
+  window.addEventListener('online', go);
+  setTimeout(go, 1500);
+}
