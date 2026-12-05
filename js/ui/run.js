@@ -93,7 +93,7 @@ export async function mount(el, { id }) {
   const gpxBtn = el.querySelector('#importar-gpx');
   gpxBtn.onclick = async () => {
     const mod = await import('./gpxImport.js').catch(() => null);
-    if (mod) mod.importGpx(id, () => mount(el, { id }));
+    if (mod) mod.importGpx(id, () => window.dispatchEvent(new HashChangeEvent('hashchange')));
   };
 
   setTimeout(() => map.invalidateSize(), 50);
