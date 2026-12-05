@@ -1,0 +1,170 @@
+// PDF report (A4): header, route map, summary per repeater, colored table,
+// photo record, observations and signatures.
+import { loadJsPDF, blobToDataURL, imageSize, toJpeg } from './libs.js';
+import { pointRow, qualityColumns } from './rows.js';
+import { measurementLabels, reportTitle } from '../model.js';
+import { qualityColor, summary } from '../quality.js';
+
+const RGB = { verde: [30, 142, 62], amarillo: [249, 171, 0], rojo: [217, 48, 37] };
+const BLUE = [11, 87, 208];
+
+export async function buildPDF({ test, points, photos = [], routeImage = null }) {
+  const JsPDF = await loadJsPDF();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const M = 12;
+  const labels = measurementLabels(test);
+  const qcols = qualityColumns(test);
+  const sorted = [...points].sort((a, b) => a.numero - b.numero);
+
+  // Header
+  doc.setFillColor(...BLUE);
+  doc.rect(0, 0, W, 22, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text(reportTitle(test.tipo), M, 14);
+  doc.setFontSize(10);
+  doc.text(test.fecha, W - M, 14, { align: 'right' });
+  doc.setTextColor(20, 20, 20);
+
+  doc.autoTable({
+    startY: 27,
+    theme: 'plain',
+    styles: { fontSize: 9, cellPadding: 1.2 },
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 34 }, 2: { fontStyle: 'bold', cellWidth: 42 } },
+    body: [
+      ['Lugar / recorrido', test.lugar, 'Tipo de prueba', test.tipo === 'ruta' ? 'Prueba de ruta' : 'Prueba de cubrimiento'],
+      ['Cliente', test.cliente, 'Tipo de sistema', test.tipoSistema],
+      ['Campo / Sector', test.campo, 'Marca y modelo repetidor', test.repetidorModelo],
+      ['Zona', test.zona, 'Banda', test.banda],
+      ['Repetidores', test.repetidores.map((r) => r.nombre).join(', '), 'Puntos evaluados', String(sorted.length)],
+    ],
+    margin: { left: M, right: M },
+  });
+  let y = doc.lastAutoTable.finalY + 4;
+
+  // Route map
+  if (routeImage) {
+    const { width, height } = await imageSize(routeImage);
+    const w = W - 2 * M, h = Math.min(110, (w * height) / width);
+    doc.addImage(await blobToDataURL(await toJpeg(routeImage)), 'JPEG', M, y, (h * width) / height, h);
+    y += h + 5;
+  }
+
+  // Summary bars
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('Resumen de calidad', M, y);
+  y += 4;
+  doc.setFontSize(9);
+  for (let i = 0; i < labels.length; i++) {
+    const s = summary(sorted, i);
+    if (y > H - 20) { doc.addPage(); y = M; }
+    doc.setFont('helvetica', 'bold');
+    doc.text(labels[i], M, y + 3.5);
+    let x = M + 40;
+    const bw = W - M - x - 2;
+    for (const k of ['verde', 'amarillo', 'rojo']) {
+      const w = (bw * s.pct[k]) / 100;
+      if (w > 0) { doc.setFillColor(...RGB[k]); doc.rect(x, y, w, 5, 'F'); }
+      x += w;
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.text(`${s.pct.verde}% verde · ${s.pct.amarillo}% amarillo · ${s.pct.rojo}% rojo`, M + 40, y + 9);
+    y += 13;
+  }
+
+  // Points table
+  const head = [['Sitio', 'Latitud', 'Longitud', 'Alt. (m)', ...labels.map((l) => `dBm ${l}`),
+    ...qcols.map((q) => `Cal. ${q.label}${q.grupo ? ' ' + q.grupo : ''}`), 'Pánico', 'GPS', 'Dif. (m)']];
+  const body = sorted.map((p) => {
+    const r = pointRow(test, p);
+    return [r.sitio, r.latTxt, r.lonTxt, r.alt ?? '', ...r.dbm, ...qcols.map((q) => String(p.calidad[q.idx][q.grupoIdx])), r.panico, r.gps, r.difM ?? ''];
+  });
+  const calStart = 4 + labels.length, calEnd = calStart + qcols.length;
+  doc.autoTable({
+    startY: y + 2,
+    head, body,
+    theme: 'grid',
+    styles: { fontSize: labels.length > 3 ? 6.5 : 7.5, cellPadding: 1.2, halign: 'center', valign: 'middle' },
+    headStyles: { fillColor: BLUE, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { halign: 'left', cellWidth: 30 } },
+    margin: { left: M, right: M },
+    didParseCell: (d) => {
+      if (d.section !== 'body') return;
+      const c = d.column.index;
+      if (c >= calStart && c < calEnd) {
+        const k = qualityColor(Number(d.cell.raw));
+        d.cell.styles.fillColor = RGB[k];
+        d.cell.styles.textColor = k === 'amarillo' ? 20 : 255;
+        d.cell.styles.fontStyle = 'bold';
+      }
+      if (c === calEnd || c === calEnd + 1) d.cell.styles.textColor = d.cell.raw === 'Sí' ? RGB.verde : RGB.rojo;
+    },
+  });
+  y = doc.lastAutoTable.finalY + 6;
+
+  const obsPts = sorted.filter((p) => p.observacion);
+  if (obsPts.length) {
+    doc.autoTable({
+      startY: y, head: [['Punto', 'Observación']], body: obsPts.map((p) => [String(p.numero), p.observacion]),
+      theme: 'grid', styles: { fontSize: 8 }, headStyles: { fillColor: BLUE }, margin: { left: M, right: M },
+      columnStyles: { 0: { cellWidth: 20 } },
+    });
+    y = doc.lastAutoTable.finalY + 6;
+  }
+
+  // Observations + signatures
+  if (y > H - 60) { doc.addPage(); y = M; }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text('Observaciones', M, y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  const lines = doc.splitTextToSize(test.observaciones || '', W - 2 * M);
+  doc.text(lines, M, y + 5);
+  y += 8 + lines.length * 4;
+  if (y > H - 30) { doc.addPage(); y = M; }
+  y += 14;
+  doc.line(M, y, M + 75, y);
+  doc.line(W - M - 75, y, W - M, y);
+  doc.text(`Elaborado por: ${test.elaboradoPor || ''}`, M, y + 5);
+  doc.text(`Contacto: ${test.contacto || ''}`, M, y + 10);
+  doc.text('Revisado por', W - M - 75, y + 5);
+
+  // Photo record: 2×2 per page
+  const withPhotos = sorted.flatMap((p) => photos.filter((x) => x.pointId === p.id).map((ph) => ({ p, ph })));
+  if (withPhotos.length) {
+    const cellW = (W - 3 * M) / 2, cellH = (H - 3 * M - 20) / 2;
+    for (let i = 0; i < withPhotos.length; i++) {
+      if (i % 4 === 0) {
+        doc.addPage();
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text('Registro fotográfico', M, M + 4);
+      }
+      const { p, ph } = withPhotos[i];
+      const col = i % 2, rowI = Math.floor((i % 4) / 2);
+      const x = M + col * (cellW + M), yy = M + 10 + rowI * (cellH + M);
+      const { width, height } = await imageSize(ph.blob);
+      const scale = Math.min(cellW / width, (cellH - 8) / height);
+      const jpg = ph.blob.type === 'image/jpeg' ? ph.blob : await toJpeg(ph.blob);
+      doc.addImage(await blobToDataURL(jpg), 'JPEG', x, yy, width * scale, height * scale);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text(`Punto ${p.numero}${p.nombre ? ' – ' + p.nombre : ''}`, x, yy + height * scale + 4);
+    }
+  }
+
+  // Page numbers
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    doc.setFontSize(8);
+    doc.setTextColor(120);
+    doc.text(`${test.lugar} · Página ${i} de ${n}`, W / 2, H - 6, { align: 'center' });
+  }
+  return doc.output('blob');
+}

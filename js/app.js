@@ -1,6 +1,7 @@
 // Hash router: mounts one screen at a time into <main id="app">.
 import { openDB } from './db.js';
-import { h } from './ui/components.js';
+import { h, toast } from './ui/components.js';
+import { autoSync } from './sync.js';
 
 const routes = [
   [/^#?\/?$/, () => import('./ui/home.js')],
@@ -11,7 +12,7 @@ const routes = [
   [/^#\/prueba\/([\w-]+)\/finalizar$/, () => import('./ui/finish.js'), (m) => ({ id: m[1] })],
   [/^#\/prueba\/([\w-]+)$/, () => import('./ui/run.js'), (m) => ({ id: m[1] })],
   [/^#\/informes$/, () => import('./ui/reports.js')],
-  [/^#\/informes\/([\w-]+)$/, () => import('./ui/reports.js'), (m) => ({ id: m[1] })],
+  [/^#\/informes\/([\w-]+)(?:\?drive)?$/, () => import('./ui/reports.js'), (m) => ({ id: m[1] })],
 ];
 
 let cleanup = null;
@@ -40,6 +41,10 @@ async function render() {
 await openDB();
 window.addEventListener('hashchange', render);
 render();
+autoSync((r) => {
+  if (r && r.subidos && !r.errores) toast(`Subido a Drive: ${r.subidos}`, 'verde');
+  if ((location.hash || '#/') === '#/') render();
+});
 
 // On localhost the service worker is skipped (fresh files while developing) unless ?sw=1.
 const devHost = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw=1');

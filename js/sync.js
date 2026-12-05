@@ -14,11 +14,16 @@ export async function api(action, payload = {}, fetchImpl = fetch) {
   const serverUrl = await getSetting('serverUrl', '');
   const clave = await getSetting('clave', '');
   if (!serverUrl) throw new Error('Configure la conexión con Google Drive en Ajustes');
-  const r = await fetchImpl(serverUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ clave, action, ...payload }),
-  });
+  let r;
+  try {
+    r = await fetchImpl(serverUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ clave, action, ...payload }),
+    });
+  } catch {
+    throw new Error('Sin conexión con el servidor. Se reintentará cuando haya señal.');
+  }
   if (!r.ok) throw new Error(`Servidor respondió ${r.status}`);
   const j = await r.json();
   if (!j.ok) throw new Error(j.error || 'Error del servidor');

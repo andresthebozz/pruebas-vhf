@@ -4,7 +4,10 @@ import { measurementLabels, siNo } from '../model.js';
 
 /** Location used in reports: Garmin when present, else phone (flagged). */
 export function reportLocation(point) {
-  if (point.garmin) return { ...point.garmin, fuente: 'Garmin' };
+  if (point.garmin) {
+    const alt = Number.isFinite(point.garmin.alt) ? point.garmin.alt : point.phone?.alt ?? null;
+    return { ...point.garmin, alt, fuente: 'Garmin' };
+  }
   if (point.phone) return { ...point.phone, fuente: 'celular' };
   return null;
 }
