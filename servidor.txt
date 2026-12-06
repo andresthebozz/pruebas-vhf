@@ -34,6 +34,17 @@ var HEADERS = {
   Ruta: ['Prueba ID', 'Seq', 'Hora', 'Lat', 'Lon', 'Alt', 'Precisión'],
   Archivos: ['Media ID', 'Prueba ID', 'Punto ID', 'Tipo', 'Nombre', 'Drive ID', 'Enlace', 'Fecha'],
   Visitas: ['ID', 'Fecha', 'Sitio', 'Nota', 'Carpeta', 'Actualizado', 'Datos (JSON)'],
+  // SHEKINAAP: cada registro guarda columnas legibles y al final 'Datos (JSON)' (lo que lee la app).
+  Usuarios: ['ID', 'Nombre', 'Correo', 'Roles', 'Salario', 'Activo', 'Código', 'Actualizado', 'Datos (JSON)'],
+  Parametros: ['ID', 'Nombre', 'Valor', 'Activo', 'Actualizado', 'Datos (JSON)'],
+  Festivos: ['ID', 'Fecha', 'Nombre', 'Actualizado', 'Datos (JSON)'],
+  Jornadas: ['ID', 'Técnico ID', 'Técnico', 'Fecha', 'Ticket', 'Entrada', 'Salida', 'Actividades', 'Estado',
+    'HED (min)', 'HEN (min)', 'HEDF (min)', 'HENF (min)', 'Actualizado', 'Datos (JSON)'],
+  Liquidaciones: ['ID', 'Técnico ID', 'Técnico', 'Periodo', 'Estado', 'Días', 'Otros devengos', 'Otros descuentos', 'Neto', 'Actualizado', 'Datos (JSON)'],
+  Productos: ['ID', 'Nombre', 'Categoría', 'Marca', 'Modelo / referencia', 'Tipo de control', 'Unidad', 'Activo', 'Actualizado', 'Datos (JSON)'],
+  Activos: ['ID', 'Producto', 'Serial', 'MAC', 'Condición', 'Estado', 'Ubicación', 'Bodega', 'Fecha ingreso', 'Registrado por', 'Actualizado', 'Datos (JSON)'],
+  Bodegas: ['ID', 'Nombre', 'Ubicación', 'Jefe de bodega', 'Activo', 'Actualizado', 'Datos (JSON)'],
+  Movimientos: ['ID', 'Tipo', 'Fecha', 'Activo ID', 'Equipo', 'Ticket', 'Destino / sitio', 'Recibe', 'Lat', 'Lon', 'Usuario', 'Actualizado', 'Datos (JSON)'],
 };
 var SHK_ROOT_NAME = 'SHEKINAAP';
 
@@ -42,8 +53,7 @@ var SHK_ROOT_NAME = 'SHEKINAAP';
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
-    checkClave_(body.clave);
-    return json_(dispatch_(body));
+    return json_(dispatch_(body, auth_(body)));
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
   }
@@ -52,8 +62,7 @@ function doPost(e) {
 function doGet(e) {
   try {
     var p = e.parameter || {};
-    checkClave_(p.clave);
-    return json_(dispatch_(p));
+    return json_(dispatch_(p, auth_(p)));
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
   }
@@ -65,6 +74,10 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Pruebas VHF')
     .addItem('Configurar', 'configurar')
     .addItem('Ver código para la app', 'verCodigo')
+    .addToUi();
+  SpreadsheetApp.getUi().createMenu('SHEKINAAP')
+    .addItem('Crear administrador (primera vez)', 'crearAdministrador')
+    .addItem('Código personal de un usuario', 'codigoDeUsuario')
     .addToUi();
 }
 
@@ -116,8 +129,12 @@ function mostrarConfiguracion() {
   return cfg;
 }
 
-function dispatch_(b) {
+function dispatch_(b, user) {
   switch (b.action) {
+    case 'whoami': return whoami_(need_(user));
+    case 'upsertRegistro': return upsertRegistro_(need_(user), b.tabla, b.obj);
+    case 'listRegistros': return listRegistros_(need_(user), b.tabla, b.filtro || {});
+    case 'codigoUsuario': return { ok: true, codigo: codigoUsuario_(need_(user), b.id) };
     case 'ping': return { ok: true };
     case 'upsertTest': return upsertTest_(b.test);
     case 'upsertVisita': return upsertVisita_(b.visita);
@@ -248,6 +265,197 @@ function upsertVisita_(v) {
   });
 }
 
+// ---------- SHEKINAAP: usuarios, permisos y registros ----------
+
+/** Who is calling: a user (personal token) or null (shared key, only Pruebas VHF and Cámara SDT). */
+function auth_(b) {
+  if (b.token) {
+    var u = userByToken_(b.token);
+    if (!u) throw new Error('Código personal no válido. Pida uno nuevo al administrador.');
+    return u;
+  }
+  checkClave_(b.clave);
+  return null;
+}
+
+function need_(user) {
+  if (!user) throw new Error('Use su código personal (Ajustes) para este módulo.');
+  return user;
+}
+
+function usuarios_() {
+  return rows_('Usuarios').map(function (r) {
+    var u = JSON.parse(r[8]);
+    u.codigo = String(r[6] || '');
+    return u;
+  });
+}
+
+function userByToken_(token) {
+  var us = usuarios_();
+  for (var i = 0; i < us.length; i++) {
+    if (us[i].codigo && us[i].codigo === String(token) && us[i].activo !== false) { var u = us[i]; delete u.codigo; return u; }
+  }
+  return null;
+}
+
+function tiene_(u, rol) { return (u.roles || []).indexOf('ADMINISTRADOR') >= 0 || (u.roles || []).indexOf(rol) >= 0; }
+function esAdmin_(u) { return (u.roles || []).indexOf('ADMINISTRADOR') >= 0; }
+function veInventario_(u) { return tiene_(u, 'JEFE_DE_BODEGA') || tiene_(u, 'COORDINADOR'); }
+function sinPermiso_() { throw new Error('No tiene permiso para esto.'); }
+
+/** Readable columns of each table (the JSON goes in the last column). */
+var FILAS = {
+  Usuarios: function (o, prev) { return [o.id, o.nombre, o.correo || '', (o.roles || []).join(', '), o.salario || 0, o.activo !== false ? 'Sí' : 'No', prev ? prev[6] : '', new Date()]; },
+  Parametros: function (o) { return [o.id, o.nombre, o.valor, o.activo !== false ? 'Sí' : 'No', new Date()]; },
+  Festivos: function (o) { return [o.id, o.fecha, o.nombre || '', new Date()]; },
+  Jornadas: function (o) {
+    var m = o.min || {};
+    return [o.id, o.tecnicoId, o.tecnico || '', o.fecha, o.ticket || '', o.inicio || '', o.fin || '', o.actividades || '', o.estado || '',
+      m.HED || 0, m.HEN || 0, m.HEDF || 0, m.HENF || 0, new Date()];
+  },
+  Liquidaciones: function (o) { return [o.id, o.tecnicoId, o.tecnico || '', o.periodo, o.estado || 'ABIERTA', o.dias == null ? 30 : o.dias, o.otrosDevengos || 0, o.otrosDescuentos || 0, o.neto || 0, new Date()]; },
+  Productos: function (o) { return [o.id, o.nombre || '', o.categoria || '', o.marca || '', o.modelo || '', o.tipoControl || '', o.unidad || '', o.activo !== false ? 'Sí' : 'No', new Date()]; },
+  Activos: function (o) { return [o.id, o.producto || '', o.serial || '', o.mac || '', o.condicion || '', o.estado || '', o.ubicacion || '', o.bodega || '', o.fechaIngreso || '', o.registradoPor || '', new Date()]; },
+  Bodegas: function (o) { return [o.id, o.nombre || '', o.ubicacion || '', o.jefe || '', o.activo !== false ? 'Sí' : 'No', new Date()]; },
+  Movimientos: function (o) { return [o.id, o.tipo || '', o.fecha || '', o.activoId || '', o.equipo || '', o.ticket || '', o.destino || '', o.recibe || '', o.lat == null ? '' : o.lat, o.lon == null ? '' : o.lon, o.usuario || '', new Date()]; },
+};
+var INVENTARIO = ['Productos', 'Activos', 'Bodegas', 'Movimientos'];
+
+function registros_(tabla) {
+  return rows_(tabla).map(function (r) { return JSON.parse(r[HEADERS[tabla].length - 1]); });
+}
+
+function findRegistro_(tabla, id) {
+  var r = rows_(tabla);
+  for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return { row: r[i], obj: JSON.parse(r[i][HEADERS[tabla].length - 1]) };
+  return null;
+}
+
+function puedeEscribir_(u, tabla, obj, prev) {
+  if (esAdmin_(u)) return true;
+  if (tabla === 'Jornadas') return tiene_(u, 'TECNICO') && obj.tecnicoId === u.id && (!prev || prev.obj.tecnicoId === u.id);
+  if (INVENTARIO.indexOf(tabla) >= 0) return tiene_(u, 'JEFE_DE_BODEGA');
+  return false;
+}
+
+function upsertRegistro_(u, tabla, obj) {
+  if (!FILAS[tabla]) throw new Error('Tabla desconocida: ' + tabla);
+  if (!obj || !obj.id) throw new Error('Registro sin ID');
+  return withLock_(function () {
+    var prev = findRegistro_(tabla, obj.id);
+    if (!puedeEscribir_(u, tabla, obj, prev)) sinPermiso_();
+    var fila = FILAS[tabla](obj, prev && prev.row);
+    upsertRow_(sheet_(tabla), obj.id, fila.concat([JSON.stringify(obj)]));
+    return { ok: true };
+  });
+}
+
+function archivosPorDueno_() {
+  var map = {};
+  rows_('Archivos').forEach(function (r) {
+    var k = String(r[1]);
+    (map[k] = map[k] || []).push({ mediaId: r[0], name: r[4], driveId: r[5], url: r[6] });
+  });
+  return map;
+}
+
+function listRegistros_(u, tabla, filtro) {
+  if (!FILAS[tabla]) throw new Error('Tabla desconocida: ' + tabla);
+  var list = registros_(tabla);
+  if (tabla === 'Jornadas' || tabla === 'Liquidaciones') {
+    if (!tiene_(u, 'TECNICO')) sinPermiso_();
+    if (!esAdmin_(u)) list = list.filter(function (o) { return o.tecnicoId === u.id; });
+    else if (filtro.tecnicoId) list = list.filter(function (o) { return o.tecnicoId === filtro.tecnicoId; });
+    if (filtro.periodo) list = list.filter(function (o) { return String(o.fecha || o.periodo || '').slice(0, 7) === filtro.periodo; });
+  } else if (INVENTARIO.indexOf(tabla) >= 0) {
+    if (!veInventario_(u)) sinPermiso_();
+  } else if (tabla === 'Usuarios') {
+    list = list.map(function (x) { return esAdmin_(u) || x.id === u.id ? x : { id: x.id, nombre: x.nombre, roles: x.roles, activo: x.activo }; });
+  }
+  var arch = archivosPorDueno_();
+  list.forEach(function (o) { var a = arch[tabla + ':' + o.id]; if (a) o._archivos = a; });
+  return { ok: true, registros: list };
+}
+
+function whoami_(u) {
+  var us = registros_('Usuarios').map(function (x) { return esAdmin_(u) || x.id === u.id ? x : { id: x.id, nombre: x.nombre, roles: x.roles, activo: x.activo }; });
+  return { ok: true, usuario: u, usuarios: us, parametros: registros_('Parametros'), festivos: registros_('Festivos') };
+}
+
+/** Folder for a photo/PDF of a record; the record must already be on the server. */
+function ownerFolder_(u, owner) {
+  var reg = findRegistro_(owner.tabla, owner.id);
+  if (!reg) throw new Error('El registro aún no está en el servidor');
+  var o = reg.obj;
+  if (u && !esAdmin_(u)) {
+    var ok = owner.tabla === 'Jornadas' ? o.tecnicoId === u.id : INVENTARIO.indexOf(owner.tabla) >= 0 && tiene_(u, 'JEFE_DE_BODEGA');
+    if (!ok) sinPermiso_();
+  } else if (!u) sinPermiso_();
+  var root = shkRoot_();
+  if (owner.tabla === 'Jornadas') return child_(child_(child_(root, 'Jornada'), o.tecnico || o.tecnicoId), String(o.fecha).slice(0, 7));
+  if (owner.tabla === 'Liquidaciones') return child_(child_(root, 'Liquidaciones'), String(o.periodo));
+  var inv = child_(root, 'Inventario');
+  if (owner.tabla === 'Activos') return child_(child_(inv, 'Equipos'), (o.serial || o.id) + (o.producto ? ' ' + o.producto : ''));
+  if (owner.tabla === 'Movimientos') return child_(child_(inv, 'Movimientos'), String(o.fecha).slice(0, 7));
+  return child_(inv, owner.tabla);
+}
+
+function nuevoCodigo_(id) {
+  var token = Utilities.getUuid();
+  var sh = sheet_('Usuarios');
+  var r = rows_('Usuarios');
+  for (var i = 0; i < r.length; i++) {
+    if (String(r[i][0]) === String(id)) {
+      sh.getRange(i + 2, 7).setValue(token);
+      var u = JSON.parse(r[i][8]);
+      var url = prop_('SERVER_URL') || ScriptApp.getService().getUrl();
+      return 'shk1:' + Utilities.base64Encode(JSON.stringify({ serverUrl: url, clave: prop_('CLAVE'), token: token, nombre: u.nombre }), Utilities.Charset.UTF_8);
+    }
+  }
+  throw new Error('Usuario no encontrado: ' + id);
+}
+
+/** Admin action: new personal code for a user (the old one stops working). */
+function codigoUsuario_(u, id) {
+  if (!esAdmin_(u)) sinPermiso_();
+  return withLock_(function () { return nuevoCodigo_(id); });
+}
+
+function mostrarCodigo_(titulo, codigo) {
+  var html = '<div style="font-family:Arial,sans-serif">' +
+    '<p>Copie este código y péguelo en la app: <b>Ajustes → Código de configuración → Usar código → Guardar</b>.</p>' +
+    '<textarea id="c" readonly style="width:100%;height:110px;font-size:13px">' + codigo + '</textarea>' +
+    '<p><button style="font-size:16px;padding:8px 16px" onclick="var t=document.getElementById(\'c\');t.select();' +
+    'navigator.clipboard.writeText(t.value).then(function(){document.getElementById(\'ok\').textContent=\'Copiado ✓\'})">Copiar</button> ' +
+    '<span id="ok"></span></p><p style="color:#a33">Es personal: no lo comparta.</p></div>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(330), titulo);
+}
+
+/** Menu: first administrator (name and e-mail), with its personal code. */
+function crearAdministrador() {
+  var ui = SpreadsheetApp.getUi();
+  var r1 = ui.prompt('Administrador — nombre', 'Nombre completo del administrador', ui.ButtonSet.OK_CANCEL);
+  if (r1.getSelectedButton() !== ui.Button.OK || !r1.getResponseText().trim()) return;
+  var r2 = ui.prompt('Administrador — correo', 'Correo del administrador', ui.ButtonSet.OK_CANCEL);
+  if (r2.getSelectedButton() !== ui.Button.OK) return;
+  var id = 'USR-' + ('00' + (rows_('Usuarios').length + 1)).slice(-3);
+  var obj = { id: id, nombre: r1.getResponseText().trim(), correo: r2.getResponseText().trim(), roles: ['ADMINISTRADOR'], salario: 0, activo: true };
+  withLock_(function () { upsertRow_(sheet_('Usuarios'), id, FILAS.Usuarios(obj, null).concat([JSON.stringify(obj)])); });
+  mostrarCodigo_('Código de ' + obj.nombre, withLock_(function () { return nuevoCodigo_(id); }));
+}
+
+/** Menu: personal code of a user, asked by ID (USR-001) or e-mail. */
+function codigoDeUsuario() {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt('Código personal', 'Escriba el ID (por ejemplo USR-002) o el correo del usuario. El código anterior deja de servir.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  var q = r.getResponseText().trim().toLowerCase();
+  var u = registros_('Usuarios').filter(function (x) { return String(x.id).toLowerCase() === q || String(x.correo || '').toLowerCase() === q; })[0];
+  if (!u) { ui.alert('No encontré ese usuario en la pestaña Usuarios.'); return; }
+  mostrarCodigo_('Código de ' + u.nombre, withLock_(function () { return nuevoCodigo_(u.id); }));
+}
+
 function findTest_(id) {
   var r = rows_('Pruebas');
   for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return JSON.parse(r[i][18]);
@@ -331,7 +539,9 @@ function startUpload_(b) {
   var done = rows_('Archivos').filter(function (r) { return String(r[0]) === String(b.mediaId); })[0];
   if (done) return { ok: true, done: true, driveId: done[5], url: done[6] };
   var folder;
-  if (b.visitaId) {
+  if (b.owner) {
+    folder = ownerFolder_(auth_(b), b.owner);
+  } else if (b.visitaId) {
     var visita = findVisita_(b.visitaId);
     if (!visita) throw new Error('La visita aún no está en el servidor');
     folder = visitaFolder_(visita);
@@ -365,7 +575,7 @@ function finishUpload_(b) {
     var file = DriveApp.getFileById(b.driveId);
     if (prop_('COMPARTIR_ENLACE') === 'true') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     var url = fileUrl_(b.driveId);
-    var owner = b.visitaId ? 'V:' + b.visitaId : b.testId;
+    var owner = b.owner ? b.owner.tabla + ':' + b.owner.id : b.visitaId ? 'V:' + b.visitaId : b.testId;
     upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, owner, b.pointId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
     if (b.pointId) {
       // Refresh the point's photo links.
