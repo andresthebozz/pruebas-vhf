@@ -2,7 +2,8 @@
 import { h, toast, confirmDialog } from './components.js';
 import { put, get, del } from '../db.js';
 import { uuid } from '../model.js';
-import { capturePhoto, captureVideo, pickFromGallery, resizeImage, stampPhoto, stampLines, mediaName, reverseGeocode } from '../camera.js';
+import { capturePhoto, captureVideo, pickFromGallery, resizeImage, sdtLines, stampSDT, loadLogo, mediaName, reverseGeocode } from '../camera.js';
+import { guardarEnGaleria } from '../galeria.js';
 
 /** Saves a media blob for the point; the upload is queued when the point is saved. */
 export async function addMedia(point, kind, blob, name) {
@@ -45,13 +46,13 @@ export function attach({ test, point, mediaBox }) {
     const loc = point.phone || point.garmin;
     const fecha = new Date();
     let blob = await resizeImage(file, 1600, 0.85);
-    if (loc) {
-      const sitio = await reverseGeocode(loc.lat, loc.lon);
-      blob = await stampPhoto(blob, stampLines({ fecha, lat: loc.lat, lon: loc.lon, alt: loc.alt, lugar: test.lugar, numero: point.numero, nombre: point.nombre, sitio }));
-    } else {
-      toast('Foto guardada sin coordenadas (aún no hay ubicación).');
-    }
-    renderThumb(await addMedia(point, 'foto', blob, mediaName(point, 'foto', fecha, loc, 'image/jpeg')));
+    const sitio = loc ? await reverseGeocode(loc.lat, loc.lon) : null;
+    const punto = `Punto ${point.numero}${point.nombre ? ' ' + point.nombre : ''}`;
+    blob = await stampSDT(blob, sdtLines({ fecha, loc, lugar: test.lugar, extra: [punto, sitio] }), { logo: await loadLogo() });
+    if (!loc) toast('Foto guardada sin coordenadas (aún no hay ubicación).');
+    const nombre = mediaName(point, 'foto', fecha, loc, 'image/jpeg');
+    guardarEnGaleria(blob, nombre);
+    renderThumb(await addMedia(point, 'foto', blob, nombre));
   });
 
   const video = () => work(async () => {
@@ -75,7 +76,7 @@ export function attach({ test, point, mediaBox }) {
       h('button.btn', { type: 'button', onclick: foto }, '📷 Foto'),
       h('button.btn', { type: 'button', onclick: video }, '🎥 Video'),
       h('button.btn', { type: 'button', onclick: galeria }, '🖼 Galería')),
-    h('div.muted', {}, 'Las fotos de la app llevan fecha, coordenadas y altitud. Desde la galería puede subir fotos de TimeStamp Camera.'),
+    h('div.muted', {}, 'Las fotos de la app llevan el logo SDT, fecha, coordenadas y altitud. Desde la galería puede subir fotos de TimeStamp Camera.'),
     busy,
     thumbs,
   );
