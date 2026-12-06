@@ -57,10 +57,19 @@ export async function addFotoVisita(visita, blob, name) {
   return rec;
 }
 
+/** Saves a photo as taken (no stamp yet) with the data for the stamp; marcador.js stamps and queues it. */
+let ultimoCreado = 0;
+export async function addFotoCruda(visita, blob, name, marcar) {
+  ultimoCreado = Math.max(Date.now(), ultimoCreado + 1); // keeps photo order even when taken in the same ms
+  const rec = { id: uuid(), visitaId: visita.id, testId: null, pointId: null, kind: 'foto', name, mime: blob.type || 'image/jpeg', blob, uploaded: false, creado: ultimoCreado, marcar };
+  await put('media', rec);
+  return rec;
+}
+
 const p2 = (n) => String(n).padStart(2, '0');
-/** SDT_AAAAMMDD-HHMMSS_<sitio>.jpg, without characters Android/Windows reject. */
-export function visitaFotoName(sitio, d) {
+/** SDT_AAAAMMDD-HHMMSS_<sitio>_<nn>.jpg (nn = photo number in the visit), without characters Android/Windows reject. */
+export function visitaFotoName(sitio, d, n) {
   const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const clean = String(sitio || '').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60);
-  return `SDT_${stamp}${clean ? '_' + clean : ''}.jpg`;
+  return `SDT_${stamp}${clean ? '_' + clean : ''}${n ? '_' + p2(n) : ''}.jpg`;
 }

@@ -3,11 +3,13 @@
 import { h, fill, setTitle, field, toast, downloadBlob } from './components.js';
 import { all, get, byIndex } from '../db.js';
 import { uuid } from '../model.js';
-import { saveVisita, addFotoVisita, visitaFotoName } from '../store.js';
-import { getFix } from '../gps.js';
-import { capturePhoto, resizeImage, sdtLines, stampSDT, loadLogo, reverseGeocode } from '../camera.js';
-import { guardarEnGaleria } from '../galeria.js';
+import { saveVisita, addFotoCruda, visitaFotoName } from '../store.js';
+import { startTrack } from '../gps.js';
+import { capturePhoto } from '../camera.js';
+import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { syncSoon } from '../sync.js';
+
+const GPS_FRESCO_MS = 2 * 60000;
 
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -19,9 +21,9 @@ function verFoto(rec) {
   const url = URL.createObjectURL(rec.blob);
   const dlg = h('dialog.foto', {},
     h('img', { src: url, alt: rec.name, style: { width: '100%', borderRadius: '8px' } }),
-    h('div.muted', {}, rec.name, rec.uploaded ? ' · en Drive ✓' : ' · pendiente por subir'),
+    h('div.muted', {}, rec.name, rec.marcar ? ' · poniendo la marca…' : rec.uploaded ? ' · en Drive ✓' : ' · pendiente por subir'),
     h('div.row', {},
-      h('button.btn.primary', { type: 'button', onclick: () => downloadBlob(rec.blob, rec.name) }, 'Descargar'),
+      rec.marcar ? null : h('button.btn.primary', { type: 'button', onclick: () => downloadBlob(rec.blob, rec.name) }, 'Descargar'),
       h('button.btn', { type: 'button', onclick: () => dlg.close() }, 'Cerrar')));
   dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); });
   document.body.append(dlg);
@@ -32,7 +34,7 @@ function thumb(rec) {
   const url = URL.createObjectURL(rec.blob);
   return h('figure', { onclick: () => verFoto(rec) },
     h('img', { src: url, alt: rec.name, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
-    h('figcaption', {}, rec.uploaded ? 'En Drive ✓' : 'Por subir'));
+    h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
 }
 
 /** List of visits + new visit form. */
@@ -69,51 +71,58 @@ async function lista(el) {
   );
 }
 
-/** One visit: take photos one after another. */
+/** One visit: take photos one after another; the stamp is added in the background. */
 async function visita(el, id) {
   const v = await get('visitas', id);
   if (!v) { location.hash = '#/sdt/camara'; return; }
   setTitle(v.sitio, '#/sdt/camara');
-  const thumbs = h('div.thumbs', {}, (await fotosDe(id)).map(thumb));
-  const estado = h('div.muted', { hidden: true });
+  const figs = new Map();
+  const thumbs = h('div.thumbs', {});
+  const add = (rec) => { const f = thumb(rec); figs.set(rec.id, f); thumbs.append(f); };
+  (await fotosDe(id)).forEach(add);
+
+  // GPS stays on while this screen is open, so each photo takes the latest position at once.
+  let ultimo = null;
+  const gps = h('div.muted', {}, '📍 Buscando ubicación…');
+  const stopGps = startTrack((fix) => { ultimo = fix; gps.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
+    { minMeters: 0, minMs: 0, onError: (msg) => { gps.textContent = `📍 ${msg} Las fotos saldrán "sin ubicación".`; } });
+  const offListo = onFotoLista((rec) => {
+    const f = figs.get(rec.id);
+    if (f) { const nf = thumb(rec); f.replaceWith(nf); figs.set(rec.id, nf); }
+    syncSoon();
+  });
+
   const boton = h('button.btn.primary.big', { type: 'button' }, '📷 Tomar foto');
   boton.onclick = async () => {
     boton.disabled = true;
-    estado.hidden = false;
     try {
-      estado.textContent = 'Buscando ubicación…';
-      const fixP = getFix({ timeoutMs: 15000 }).catch(() => null);
       const file = await capturePhoto();
       if (!file) return;
-      estado.textContent = 'Procesando foto…';
       const fecha = new Date();
-      const loc = await fixP;
-      const lugarOSM = loc ? await reverseGeocode(loc.lat, loc.lon) : null;
-      const blob = await stampSDT(await resizeImage(file, 1600, 0.85),
-        sdtLines({ fecha, loc, lugar: v.sitio, extra: [v.nota, lugarOSM] }), { logo: await loadLogo() });
-      const nombre = visitaFotoName(v.sitio, fecha);
-      const rec = await addFotoVisita(v, blob, nombre);
-      guardarEnGaleria(blob, nombre);
-      thumbs.append(thumb(rec));
-      if (!loc) toast('Foto guardada sin ubicación (el GPS no respondió).');
-      syncSoon();
+      const loc = ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null;
+      const rec = await addFotoCruda(v, file, visitaFotoName(v.sitio, fecha, figs.size + 1), { fecha: fecha.toISOString(), loc, lugar: v.sitio, nota: v.nota });
+      add(rec);
+      procesarPendientes();
     } catch (e) {
       console.error(e);
       toast(`No se pudo guardar la foto: ${e.message}`, 'rojo');
     } finally {
       boton.disabled = false;
-      estado.hidden = true;
     }
   };
   fill(el,
     h('section.card', {},
       h('div', {}, h('b', {}, v.sitio)),
-      h('div.muted', {}, `${v.fecha}${v.nota ? ' · ' + v.nota : ''}`)),
+      h('div.muted', {}, `${v.fecha}${v.nota ? ' · ' + v.nota : ''}`),
+      gps),
     boton,
-    estado,
-    h('section.card', {}, h('h2', {}, 'Fotos'), h('p.muted', {}, 'Toque una foto para verla o descargarla. Llevan logo SDT, fecha, hora y coordenadas.'), thumbs),
+    h('section.card', {}, h('h2', {}, 'Fotos'),
+      h('p.muted', {}, 'Puede tomar varias fotos seguidas: la marca (logo SDT, fecha, hora y coordenadas) se pone sola por detrás. Toque una foto para verla o descargarla.'),
+      thumbs),
     h('a.btn', { href: '#/sdt/camara' }, 'Terminar visita'),
   );
+  procesarPendientes();
+  return () => { stopGps(); offListo(); };
 }
 
 export async function mount(el, { id } = {}) {

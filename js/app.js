@@ -51,6 +51,9 @@ recorder.onGap((min) => toast(`La ruta no se grabó durante ${min} min (pantalla
   } else if (pid) recorder.stop();
 }
 
+// Cámara SDT photos whose stamp was not finished (app closed meanwhile).
+import('./marcador.js').then(({ procesarPendientes }) => procesarPendientes().then((n) => { if (n) import('./sync.js').then((m) => m.syncSoon()); }));
+
 autoSync(async (r) => {
   if (location.hash === '#/vhf') render();
   if (!r || r.error || r.errores) return;
