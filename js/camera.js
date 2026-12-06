@@ -90,6 +90,67 @@ export async function stampPhoto(blob, lines, quality = 0.85) {
   return canvasToBlob(c, quality);
 }
 
+/** Lines for the SDT stamp: date, coordinates (or "sin ubicación"), altitude, place and extras. */
+export function sdtLines({ fecha, loc, lugar, extra = [] }) {
+  const d = fecha;
+  const lines = [`${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`];
+  if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+    lines.push(`${formatDMS(loc.lat, 'lat')}  ${formatDMS(loc.lon, 'lon')}`);
+    lines.push(`Alt: ${Number.isFinite(loc.alt) ? Math.round(loc.alt) + ' m' : '—'}`);
+  } else {
+    lines.push('sin ubicación');
+  }
+  if (lugar) lines.push(lugar);
+  for (const e of extra) if (e) lines.push(String(e));
+  return lines;
+}
+
+const logos = new Map();
+/** SDT logo as an ImageBitmap (cached per URL); null when it can't be loaded. */
+export function loadLogo(url = 'img/sdt-logo.png') {
+  if (!logos.has(url)) {
+    logos.set(url, fetch(url)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (b ? createImageBitmap(b) : null))
+      .catch(() => null)
+      .then((bmp) => { if (!bmp) logos.delete(url); return bmp; }));
+  }
+  return logos.get(url);
+}
+
+/** SDT stamp: semi-opaque band at the bottom with the text on the left and the logo on the right. */
+export async function stampSDT(blob, lines, { logo = null, quality = 0.85 } = {}) {
+  const bmp = await loadBitmap(blob);
+  const W = bmp.width, H = bmp.height;
+  const c = makeCanvas(W, H);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(bmp, 0, 0);
+  const size = Math.max(14, Math.round(Math.max(W, H) / 40));
+  const pad = Math.round(size * 0.6);
+  const textH = lines.length * size * 1.3;
+  const bandH = Math.round(Math.max(textH, size * 3.2) + pad * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, H - bandH, W, bandH);
+  let logoW = 0;
+  if (logo) {
+    const lh = bandH - pad * 2;
+    logoW = Math.min(Math.round((logo.width / logo.height) * lh), Math.round(W * 0.4));
+    const realH = Math.round((logo.height / logo.width) * logoW);
+    ctx.drawImage(logo, W - pad - logoW, H - bandH + Math.round((bandH - realH) / 2), logoW, realH);
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, H - bandH, W - (logoW ? logoW + pad * 2 : 0), bandH);
+  ctx.clip();
+  ctx.fillStyle = '#fff';
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  ctx.textBaseline = 'top';
+  const top = H - bandH + Math.round((bandH - textH) / 2);
+  lines.forEach((t, i) => ctx.fillText(t, pad, top + i * size * 1.3));
+  ctx.restore();
+  return canvasToBlob(c, quality);
+}
+
 /** Municipality/village name from OpenStreetMap; null when offline or on failure. */
 export async function reverseGeocode(lat, lon) {
   if (!navigator.onLine) return null;
