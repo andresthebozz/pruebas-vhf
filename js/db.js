@@ -67,6 +67,11 @@ export async function byTest(name, testId) {
   return wrap((await store(name)).index('testId').getAll(testId));
 }
 
+/** Records whose index matches value; without value, every record that has the indexed field. */
+export async function byIndex(name, index, value) {
+  return wrap((await store(name)).index(index).getAll(value));
+}
+
 export async function del(name, id) {
   return wrap((await store(name, 'readwrite')).delete(id));
 }

@@ -1,7 +1,7 @@
 // Cámara SDT: site visits where only photos are taken. Each photo gets the SDT stamp,
 // a copy in the gallery (Android app) and is uploaded to Drive when there is signal.
 import { h, fill, setTitle, field, toast, downloadBlob } from './components.js';
-import { all, get } from '../db.js';
+import { all, get, byIndex } from '../db.js';
 import { uuid } from '../model.js';
 import { saveVisita, addFotoVisita, visitaFotoName } from '../store.js';
 import { getFix } from '../gps.js';
@@ -12,7 +12,7 @@ import { syncSoon } from '../sync.js';
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 async function fotosDe(visitaId) {
-  return (await all('media')).filter((m) => m.visitaId === visitaId).sort((a, b) => a.creado - b.creado);
+  return (await byIndex('media', 'visitaId', visitaId)).sort((a, b) => a.creado - b.creado);
 }
 
 function verFoto(rec) {
@@ -38,7 +38,7 @@ function thumb(rec) {
 /** List of visits + new visit form. */
 async function lista(el) {
   setTitle('Cámara SDT', '#/sdt');
-  const [visitas, media] = await Promise.all([all('visitas'), all('media')]);
+  const [visitas, media] = await Promise.all([all('visitas'), byIndex('media', 'visitaId')]);
   visitas.sort((a, b) => b.creado - a.creado);
   const sitio = h('input', { type: 'text', placeholder: 'Ej.: Torre Cerro Neiva', autocomplete: 'off' });
   const nota = h('input', { type: 'text', placeholder: 'Ticket u observación (opcional)', autocomplete: 'off' });
