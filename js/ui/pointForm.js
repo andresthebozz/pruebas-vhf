@@ -32,13 +32,13 @@ export function markPending(input, value, { boton = true } = {}) {
 
 export async function mount(el, { id, pid }) {
   const test = await get('tests', id);
-  if (!test) { location.hash = '#/'; return; }
+  if (!test) { location.hash = '#/vhf'; return; }
   const isNew = pid === 'nuevo';
   const last = await getSetting('ultimoNumero', null);
   const point = isNew ? newPoint(test, nextPointNumber(last)) : await get('points', pid);
-  if (!point) { location.hash = `#/prueba/${id}`; return; }
+  if (!point) { location.hash = `#/vhf/prueba/${id}`; return; }
   const th = await thresholds();
-  setTitle(isNew ? 'Nuevo punto' : `Punto ${point.numero}`, `#/prueba/${id}`);
+  setTitle(isNew ? 'Nuevo punto' : `Punto ${point.numero}`, `#/vhf/prueba/${id}`);
 
   // --- identificación
   const numero = h('input', { type: 'number', inputmode: 'numeric', value: point.numero });
@@ -167,7 +167,7 @@ export async function mount(el, { id, pid }) {
     if (!Number.isFinite(prev) || point.numero > prev) await setSetting('ultimoNumero', point.numero);
     toast(`Punto ${point.numero} guardado`, 'verde');
     import('../sync.js').then((m) => m.syncSoon());
-    location.hash = `#/prueba/${id}`;
+    location.hash = `#/vhf/prueba/${id}`;
   };
 
   const sameNumber = isNew && (await byTest('points', id)).some((p) => p.numero === point.numero);
@@ -190,7 +190,7 @@ export async function mount(el, { id, pid }) {
       field('Observación', obs)),
     mediaBox,
     h('div.fab-bar', {},
-      h('a.btn', { href: `#/prueba/${id}` }, 'Cancelar'),
+      h('a.btn', { href: `#/vhf/prueba/${id}` }, 'Cancelar'),
       h('button.btn.primary', { type: 'button', onclick: guardar }, 'Guardar punto')),
   );
 

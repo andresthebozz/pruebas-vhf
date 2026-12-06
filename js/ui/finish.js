@@ -54,8 +54,8 @@ export async function subirPrueba(testId, { avisar = true } = {}) {
 
 export async function mount(el, { id }) {
   const test = await get('tests', id);
-  if (!test) { location.hash = '#/'; return; }
-  setTitle('Finalizar prueba', `#/prueba/${id}`);
+  if (!test) { location.hash = '#/vhf'; return; }
+  setTitle('Finalizar prueba', `#/vhf/prueba/${id}`);
   const points = await byTest('points', id);
   const obs = h('textarea', { rows: 8 }, test.observaciones || DEFAULT_OBSERVACIONES);
   const estado = h('div.muted', {});
@@ -70,7 +70,7 @@ export async function mount(el, { id }) {
     await saveTest(test);
     subirPrueba(id);
     toast('Prueba finalizada. Se está subiendo a Drive en segundo plano; puede seguir usando la app (el avance se ve arriba).', 'verde');
-    location.hash = `#/informes/${id}`;
+    location.hash = `#/vhf/informes/${id}`;
   };
 
   fill(el,

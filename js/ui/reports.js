@@ -12,10 +12,10 @@ import { saveTest } from '../store.js';
 const TIPO = { cubrimiento: 'Cubrimiento', ruta: 'Ruta' };
 
 async function listView(el) {
-  setTitle('Informes', '#/');
+  setTitle('Informes', '#/vhf');
   const local = (await all('tests')).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
   const driveBox = h('div', {}, h('p.muted', {}, 'Cargando…'));
-  const item = (t, src) => h('li', { onclick: () => { location.hash = `#/informes/${t.id}${src === 'servidor' ? '?drive' : ''}`; } },
+  const item = (t, src) => h('li', { onclick: () => { location.hash = `#/vhf/informes/${t.id}${src === 'servidor' ? '?drive' : ''}`; } },
     h('div.grow', {}, h('b', {}, t.lugar || '(sin nombre)'), h('div.muted', {}, `${t.fecha} · ${TIPO[t.tipo] || ''}`)), '›');
 
   fill(el,
@@ -39,7 +39,7 @@ async function listView(el) {
 async function detailView(el, id, preferDrive) {
   const localTest = await get('tests', id);
   const source = localTest && !preferDrive ? 'local' : 'servidor';
-  setTitle('Informe', '#/informes');
+  setTitle('Informe', '#/vhf/informes');
   const status = h('div.muted', {});
   let cache = null;
   const data = async () => {
@@ -63,7 +63,7 @@ async function detailView(el, id, preferDrive) {
   const reabrir = async () => {
     localTest.estado = 'en_curso';
     await saveTest(localTest);
-    location.hash = `#/prueba/${id}`;
+    location.hash = `#/vhf/prueba/${id}`;
   };
   const sincronizar = async () => {
     status.textContent = 'Sincronizando…';

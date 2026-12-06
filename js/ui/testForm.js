@@ -18,7 +18,7 @@ const FIXED_KEYS = ['tipo', 'cliente', 'campo', 'tipoSistema', 'repetidorModelo'
 export async function mount(el, { id }) {
   const editing = id ? await get('tests', id) : null;
   const hasPoints = editing ? (await byTest('points', id)).length > 0 : false;
-  setTitle(editing ? 'Editar encabezado' : 'Nueva prueba', editing ? `#/prueba/${id}` : '#/');
+  setTitle(editing ? 'Editar encabezado' : 'Nueva prueba', editing ? `#/vhf/prueba/${id}` : '#/vhf');
 
   const fijo = (await getSetting('encabezadoFijo', {})) || {};
   const state = editing ? structuredClone(editing) : newTest({ ...fijo, lugar: '' });
@@ -104,7 +104,7 @@ export async function mount(el, { id }) {
     const keep = {};
     for (const k of FIXED_KEYS) keep[k] = state[k];
     await setSetting('encabezadoFijo', keep);
-    location.hash = `#/prueba/${state.id}`;
+    location.hash = `#/vhf/prueba/${state.id}`;
   };
 
   fill(el,

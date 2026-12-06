@@ -9,7 +9,7 @@ const ESTADO = { borrador: 'Borrador', en_curso: 'En curso', finalizada: 'Finali
 const TIPO = { cubrimiento: 'Cubrimiento', ruta: 'Ruta' };
 
 export async function mount(el) {
-  setTitle('Pruebas VHF', null);
+  setTitle('Pruebas VHF', '#/sdt');
   const [tests, points, queue, storage] = await Promise.all([all('tests'), all('points'), all('queue'), storageStatus()]);
   tests.sort((a, b) => (b.creado || '').localeCompare(a.creado || ''));
 
@@ -18,7 +18,7 @@ export async function mount(el) {
     const pts = points.filter((p) => p.testId === t.id);
     const colors = { verde: 0, amarillo: 0, rojo: 0 };
     pts.forEach((p) => colors[qualityColor(pointQuality(p))]++);
-    const href = t.estado === 'finalizada' ? `#/informes/${t.id}` : `#/prueba/${t.id}`;
+    const href = t.estado === 'finalizada' ? `#/vhf/informes/${t.id}` : `#/vhf/prueba/${t.id}`;
     return h('li', { onclick: () => { location.hash = href; } },
       h('div.grow', {},
         h('div', {}, h('b', {}, t.lugar || '(sin nombre)')),
@@ -35,12 +35,12 @@ export async function mount(el) {
         toast(r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir` : 'Todo está en Drive'), r.error ? 'rojo' : 'verde');
         mount(el);
       } }, 'Subir ahora')) : null,
-    h('a.btn.primary.big', { href: '#/prueba/nueva' }, '+ Nueva prueba'),
+    h('a.btn.primary.big', { href: '#/vhf/prueba/nueva' }, '+ Nueva prueba'),
     h('section.card', {},
       h('h2', {}, 'Pruebas en este celular'),
       items.length ? h('ul.list', {}, items) : h('p.muted', {}, 'Todavía no hay pruebas. Toque "Nueva prueba" para empezar.')),
     h('div.row', {},
-      h('a.btn', { href: '#/informes' }, 'Informes'),
+      h('a.btn', { href: '#/vhf/informes' }, 'Informes'),
       h('a.btn', { href: '#/ajustes' }, 'Ajustes')),
   );
 }

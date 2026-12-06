@@ -18,8 +18,8 @@ export function pointIcon(point) {
 
 export async function mount(el, { id }) {
   const test = await get('tests', id);
-  if (!test) { location.hash = '#/'; return; }
-  setTitle(test.lugar, '#/');
+  if (!test) { location.hash = '#/vhf'; return; }
+  setTitle(test.lugar, '#/vhf');
   const points = (await byTest('points', id)).sort((a, b) => a.numero - b.numero);
   const track = (await byTest('track', id)).sort((a, b) => a.t - b.t);
 
@@ -35,18 +35,18 @@ export async function mount(el, { id }) {
     h('section.card', {},
       h('h2', {}, `Puntos (${points.length})`),
       points.length
-        ? h('ul.list', {}, points.map((p) => h('li', { onclick: () => { location.hash = `#/prueba/${id}/punto/${p.id}`; } },
+        ? h('ul.list', {}, points.map((p) => h('li', { onclick: () => { location.hash = `#/vhf/prueba/${id}/punto/${p.id}`; } },
           dot(qualityColor(pointQuality(p))),
           h('div.grow', {}, h('b', {}, `${p.numero}`), ` ${p.nombre || ''}`),
           h('span.muted', {}, `${p.media.length} 📷`))))
         : h('p.muted', {}, 'Aún no hay puntos. Deténgase en el sitio y toque "Agregar punto".')),
     h('div.row', {},
       pauseBtn,
-      h('a.btn', { href: `#/prueba/${id}/editar` }, 'Editar encabezado'),
-      h('a.btn', { href: `#/prueba/${id}/finalizar` }, 'Finalizar')),
+      h('a.btn', { href: `#/vhf/prueba/${id}/editar` }, 'Editar encabezado'),
+      h('a.btn', { href: `#/vhf/prueba/${id}/finalizar` }, 'Finalizar')),
     h('div.row', { style: { marginTop: '10px' } },
       h('button.btn', { type: 'button', id: 'importar-gpx' }, 'Importar GPX del Garmin')),
-    h('div.fab-bar', {}, h('a.btn.primary', { href: `#/prueba/${id}/punto/nuevo` }, '+ Agregar punto')),
+    h('div.fab-bar', {}, h('a.btn.primary', { href: `#/vhf/prueba/${id}/punto/nuevo` }, '+ Agregar punto')),
   );
 
   // --- map
@@ -56,7 +56,7 @@ export async function mount(el, { id }) {
   const markers = points.filter((p) => p.garmin || p.phone).map((p) => {
     const loc = p.garmin || p.phone;
     return L.marker([loc.lat, loc.lon], { icon: pointIcon(p) }).addTo(map)
-      .on('click', () => { location.hash = `#/prueba/${id}/punto/${p.id}`; });
+      .on('click', () => { location.hash = `#/vhf/prueba/${id}/punto/${p.id}`; });
   });
   const bounds = L.latLngBounds([...line.getLatLngs(), ...markers.map((m) => m.getLatLng())]);
   if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });

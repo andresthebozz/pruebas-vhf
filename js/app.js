@@ -3,18 +3,7 @@ import { openDB } from './db.js';
 import { h, toast } from './ui/components.js';
 import { autoSync, onSyncChange } from './sync.js';
 import { all } from './db.js';
-
-const routes = [
-  [/^#?\/?$/, () => import('./ui/home.js')],
-  [/^#\/ajustes$/, () => import('./ui/settings.js')],
-  [/^#\/prueba\/nueva$/, () => import('./ui/testForm.js')],
-  [/^#\/prueba\/([\w-]+)\/editar$/, () => import('./ui/testForm.js'), (m) => ({ id: m[1] })],
-  [/^#\/prueba\/([\w-]+)\/punto\/([\w-]+)$/, () => import('./ui/pointForm.js'), (m) => ({ id: m[1], pid: m[2] })],
-  [/^#\/prueba\/([\w-]+)\/finalizar$/, () => import('./ui/finish.js'), (m) => ({ id: m[1] })],
-  [/^#\/prueba\/([\w-]+)$/, () => import('./ui/run.js'), (m) => ({ id: m[1] })],
-  [/^#\/informes$/, () => import('./ui/reports.js')],
-  [/^#\/informes\/([\w-]+)(?:\?drive)?$/, () => import('./ui/reports.js'), (m) => ({ id: m[1] })],
-];
+import { matchRoute } from './routes.js';
 
 let cleanup = null;
 
@@ -23,20 +12,17 @@ async function render() {
   if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
   cleanup = null;
   const hash = location.hash || '#/';
-  for (const [re, load, params] of routes) {
-    const m = hash.match(re);
-    if (!m) continue;
-    try {
-      const mod = await load();
-      cleanup = await mod.mount(el, params ? params(m) : {});
-    } catch (e) {
-      console.error(e);
-      el.replaceChildren(h('div.banner.rojo', {}, `Error: ${e.message}`), h('a.btn', { href: '#/' }, 'Volver al inicio'));
-    }
-    window.scrollTo(0, 0);
-    return;
+  const r = matchRoute(hash);
+  if (!r) { location.hash = '#/'; return; }
+  if (r.redirect) { location.replace(r.redirect); return; }
+  try {
+    const mod = await r.load();
+    cleanup = await mod.mount(el, r.params);
+  } catch (e) {
+    console.error(e);
+    el.replaceChildren(h('div.banner.rojo', {}, `Error: ${e.message}`), h('a.btn', { href: '#/' }, 'Volver al inicio'));
   }
-  location.hash = '#/';
+  window.scrollTo(0, 0);
 }
 
 await openDB();
@@ -66,7 +52,7 @@ recorder.onGap((min) => toast(`La ruta no se grabó durante ${min} min (pantalla
 }
 
 autoSync(async (r) => {
-  if ((location.hash || '#/') === '#/') render();
+  if (location.hash === '#/vhf') render();
   if (!r || r.error || r.errores) return;
   // Finished tests whose KML was not uploaded yet (app closed mid-upload).
   const pendientes = (await all('tests')).filter((t) => t.kmlPendiente);
