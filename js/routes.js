@@ -2,6 +2,8 @@
 const ROUTES = [
   [/^#?\/?$/, () => import('./ui/espacios.js')],
   [/^#\/sdt$/, () => import('./ui/sdt.js')],
+  [/^#\/sdt\/camara$/, () => import('./ui/camara.js')],
+  [/^#\/sdt\/camara\/([\w-]+)$/, () => import('./ui/camara.js'), (m) => ({ id: m[1] })],
   [/^#\/ajustes$/, () => import('./ui/settings.js')],
   [/^#\/vhf$/, () => import('./ui/home.js')],
   [/^#\/vhf\/prueba\/nueva$/, () => import('./ui/testForm.js')],

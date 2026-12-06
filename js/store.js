@@ -1,5 +1,6 @@
 // App-level data operations: save + enqueue for upload, saved repeater zones.
 import { put, get, getSetting, setSetting } from './db.js';
+import { uuid } from './model.js';
 
 /** Adds an item to the upload queue (one entry per kind+ref; re-enqueue resets the error). */
 export async function enqueue(kind, refId) {
@@ -36,4 +37,30 @@ export async function saveZona(zona) {
   if (i >= 0) zonas[i] = clean; else zonas.push(clean);
   await setSetting('zonas', zonas);
   return zonas;
+}
+
+// ---- Cámara SDT ----
+
+/** Saves a visit {id, sitio, nota, fecha:'AAAA-MM-DD', creado} and queues it for upload. */
+export async function saveVisita(v) {
+  v.actualizado = new Date().toISOString();
+  await put('visitas', v);
+  await enqueue('visita', v.id);
+  return v;
+}
+
+/** Saves a stamped photo of the visit and queues its upload. */
+export async function addFotoVisita(visita, blob, name) {
+  const rec = { id: uuid(), visitaId: visita.id, testId: null, pointId: null, kind: 'foto', name, mime: blob.type || 'image/jpeg', blob, uploaded: false, creado: Date.now() };
+  await put('media', rec);
+  await enqueue('media', rec.id);
+  return rec;
+}
+
+const p2 = (n) => String(n).padStart(2, '0');
+/** SDT_AAAAMMDD-HHMMSS_<sitio>.jpg, without characters Android/Windows reject. */
+export function visitaFotoName(sitio, d) {
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  const clean = String(sitio || '').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60);
+  return `SDT_${stamp}${clean ? '_' + clean : ''}.jpg`;
 }

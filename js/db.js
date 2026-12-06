@@ -4,22 +4,28 @@ const STORES = {
   tests: { keyPath: 'id' },
   points: { keyPath: 'id', index: 'testId' },
   track: { keyPath: 'seq', autoIncrement: true, index: 'testId' },
-  media: { keyPath: 'id', index: 'testId' },
+  media: { keyPath: 'id', index: 'testId', more: ['visitaId'] },
   settings: { keyPath: 'key' },
   queue: { keyPath: 'id' },
+  visitas: { keyPath: 'id' }, // v2: Cámara SDT
 };
+const VERSION = 2;
 
 let dbPromise = null;
 
 export function openDB(name = 'pruebasVHF') {
   dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(name, 1);
+    const req = indexedDB.open(name, VERSION);
+    // Only adds stores and indexes: data saved by older versions stays untouched.
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const [store, cfg] of Object.entries(STORES)) {
-        if (db.objectStoreNames.contains(store)) continue;
-        const os = db.createObjectStore(store, { keyPath: cfg.keyPath, autoIncrement: !!cfg.autoIncrement });
-        if (cfg.index) os.createIndex(cfg.index, cfg.index);
+        const os = db.objectStoreNames.contains(store)
+          ? req.transaction.objectStore(store)
+          : db.createObjectStore(store, { keyPath: cfg.keyPath, autoIncrement: !!cfg.autoIncrement });
+        for (const ix of [cfg.index, ...(cfg.more || [])].filter(Boolean)) {
+          if (!os.indexNames.contains(ix)) os.createIndex(ix, ix);
+        }
       }
     };
     req.onsuccess = () => resolve(req.result);

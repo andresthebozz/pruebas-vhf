@@ -7,7 +7,7 @@ const SHELL = [
   'js/app.js', 'js/db.js', 'js/model.js', 'js/quality.js', 'js/coords.js', 'js/config.js', 'js/settings.js',
   'js/routes.js', 'js/galeria.js', 'js/gps.js', 'js/tracker.js', 'js/camera.js', 'js/ocr.js', 'js/gpx.js', 'js/sync.js', 'js/store.js',
   'js/reports/kml.js', 'js/reports/excel.js', 'js/reports/pdf.js', 'js/reports/routeImage.js', 'js/reports/data.js', 'js/reports/rows.js', 'js/reports/libs.js',
-  'js/ui/components.js', 'js/ui/espacios.js', 'js/ui/sdt.js', 'js/ui/home.js', 'js/ui/settings.js', 'js/ui/testForm.js', 'js/ui/run.js',
+  'js/ui/components.js', 'js/ui/espacios.js', 'js/ui/sdt.js', 'js/ui/camara.js', 'js/ui/home.js', 'js/ui/settings.js', 'js/ui/testForm.js', 'js/ui/run.js',
   'js/ui/pointForm.js', 'js/ui/finish.js', 'js/ui/reports.js', 'js/ui/pointMedia.js', 'js/ui/pointOcr.js', 'js/ui/gpxImport.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png',
