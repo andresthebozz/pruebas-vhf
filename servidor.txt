@@ -432,6 +432,41 @@ function mostrarCodigo_(titulo, codigo) {
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(330), titulo);
 }
 
+// ---------- Migración desde AppSheet (una vez) ----------
+// Run migrarAppSheet from the editor after pasting the file Migracion.gs (var MIGRACION = {...}).
+// Records keep their IDs, so running it again updates instead of duplicating; photos already
+// copied (same media ID in Archivos) are skipped. Photos not found in Drive are listed in "faltan".
+
+function buscarArchivoDrive_(nombre) {
+  var it = DriveApp.searchFiles('title = "' + String(nombre).replace(/"/g, '') + '" and trashed = false');
+  return it.hasNext() ? it.next() : null;
+}
+
+function migrarAppSheet(datos, buscar) {
+  datos = datos || (typeof MIGRACION !== 'undefined' ? MIGRACION : null);
+  if (!datos) throw new Error('Falta el archivo Migracion.gs con los datos.');
+  buscar = buscar || buscarArchivoDrive_;
+  var admin = { id: 'MIGRACION', roles: ['ADMINISTRADOR'] };
+  var n = 0;
+  Object.keys(datos.registros).forEach(function (tabla) {
+    datos.registros[tabla].forEach(function (o) { upsertRegistro_(admin, tabla, o); n++; });
+  });
+  var hechas = {};
+  rows_('Archivos').forEach(function (r) { hechas[String(r[0])] = true; });
+  var copiadas = 0, faltan = [];
+  (datos.fotos || []).forEach(function (f) {
+    if (hechas[f.mediaId]) return;
+    var orig = buscar(f.origen);
+    if (!orig) { faltan.push(f.origen); return; }
+    var copia = orig.makeCopy(f.name, ownerFolder_(admin, f.owner));
+    upsertRow_(sheet_('Archivos'), f.mediaId, [f.mediaId, f.owner.tabla + ':' + f.owner.id, '', 'foto', f.name, copia.getId(), fileUrl_(copia.getId()), new Date()]);
+    copiadas++;
+  });
+  var res = { registros: n, fotos: copiadas, faltan: faltan };
+  Logger.log(JSON.stringify(res));
+  return res;
+}
+
 /** Menu: first administrator (name and e-mail), with its personal code. */
 function crearAdministrador() {
   var ui = SpreadsheetApp.getUi();
