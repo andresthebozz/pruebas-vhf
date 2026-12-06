@@ -8,8 +8,9 @@ const STORES = {
   settings: { keyPath: 'key' },
   queue: { keyPath: 'id' },
   visitas: { keyPath: 'id' }, // v2: Cámara SDT
+  registros: { keyPath: 'key', index: 'tabla' }, // v3: SHEKINAAP records '<tabla>:<id>'
 };
-const VERSION = 2;
+const VERSION = 3;
 
 let dbPromise = null;
 

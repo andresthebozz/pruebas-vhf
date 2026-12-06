@@ -11,10 +11,10 @@ export function onFotoLista(cb) { listos.add(cb); return () => listos.delete(cb)
 /** Resizes and stamps one raw photo with the data saved when it was taken. */
 export async function marcarFoto(rec) {
   const { resizeImage, stampSDT, sdtLines, loadLogo, reverseGeocode } = await import('./camera.js');
-  const { fecha, loc, lugar, nota } = rec.marcar;
+  const { fecha, loc, lugar, nota, extra } = rec.marcar;
   const sitio = loc ? await reverseGeocode(loc.lat, loc.lon) : null;
   const blob = await resizeImage(rec.blob, 1600, 0.85);
-  return stampSDT(blob, sdtLines({ fecha: new Date(fecha), loc, lugar, extra: [nota, sitio] }), { logo: await loadLogo() });
+  return stampSDT(blob, sdtLines({ fecha: new Date(fecha), loc, lugar, extra: [...(extra || [nota]), sitio] }), { logo: await loadLogo() });
 }
 
 let running = null;

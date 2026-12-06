@@ -1,5 +1,5 @@
 // App-level data operations: save + enqueue for upload, saved repeater zones.
-import { put, get, getSetting, setSetting } from './db.js';
+import { put, get, getSetting, setSetting, byIndex } from './db.js';
 import { uuid } from './model.js';
 
 /** Adds an item to the upload queue (one entry per kind+ref; re-enqueue resets the error). */
@@ -72,4 +72,28 @@ export function visitaFotoName(sitio, d, n) {
   const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const clean = String(sitio || '').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60);
   return `SDT_${stamp}${clean ? '_' + clean : ''}${n ? '_' + p2(n) : ''}.jpg`;
+}
+
+// ---- SHEKINAAP records (Jornadas, Liquidaciones, Productos, Activos, Bodegas, Movimientos) ----
+
+/** Saves a record on the phone and queues it for upload. */
+export async function saveRegistro(tabla, obj) {
+  const rec = { ...obj, tabla, key: `${tabla}:${obj.id}`, actualizado: new Date().toISOString() };
+  await put('registros', rec);
+  await enqueue('reg', rec.key);
+  return rec;
+}
+
+export function getRegistros(tabla) {
+  return byIndex('registros', 'tabla', tabla);
+}
+
+/** File of a record. With marcar it is a raw photo: marcador.js stamps it and then queues it. */
+export async function addFotoRegistro(owner, blob, name, marcar) {
+  ultimoCreado = Math.max(Date.now(), ultimoCreado + 1);
+  const rec = { id: uuid(), owner, testId: null, pointId: null, kind: marcar ? 'foto' : (blob.type === 'application/pdf' ? 'pdf' : 'foto'), name, mime: blob.type || 'image/jpeg', blob, uploaded: false, creado: ultimoCreado };
+  if (marcar) rec.marcar = marcar;
+  await put('media', rec);
+  if (!marcar) await enqueue('media', rec.id);
+  return rec;
 }

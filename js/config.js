@@ -3,6 +3,7 @@
 export const DEFAULT_SETTINGS = {
   serverUrl: '',
   clave: '',
+  token: '', // personal code of SHEKINAAP (shk1:)
   umbralAmarillo: 20,
   umbralRojo: 100,
   umbralAltura: 30,
@@ -25,12 +26,21 @@ export function encodeConfig({ serverUrl, clave }) {
 
 export function parseConfig(text) {
   const s = String(text || '').trim();
+  if (s.startsWith('shk1:')) {
+    try {
+      const o = JSON.parse(b64decodeUtf8(s.slice(5)));
+      if (typeof o.serverUrl !== 'string' || typeof o.token !== 'string') throw new Error();
+      return { serverUrl: o.serverUrl, clave: o.clave || '', token: o.token, nombre: o.nombre || '' };
+    } catch {
+      throw new Error('Código personal no válido. Copie de nuevo el texto que empieza con shk1:');
+    }
+  }
   try {
     if (!s.startsWith(PREFIX)) throw new Error();
     const obj = JSON.parse(b64decodeUtf8(s.slice(PREFIX.length)));
     if (typeof obj.serverUrl !== 'string' || typeof obj.clave !== 'string') throw new Error();
     return { serverUrl: obj.serverUrl, clave: obj.clave };
   } catch {
-    throw new Error('Configuración no válida. Copie de nuevo el texto que empieza con vhf1:');
+    throw new Error('Configuración no válida. Copie de nuevo el texto que empieza con shk1: o vhf1:');
   }
 }
