@@ -1,6 +1,17 @@
 // Photos of a SHEKINAAP record: those on this phone plus those only in Drive (other phone, migration).
 import { h, toast, downloadBlob } from './components.js';
 import { all } from '../db.js';
+import { startTrack } from '../gps.js';
+
+const GPS_FRESCO_MS = 2 * 60000;
+
+/** GPS on while a screen is open; loc(fecha) gives the last fix if it is fresh, else null. */
+export function gpsVivo(etiqueta) {
+  let ultimo = null;
+  const stop = startTrack((fix) => { ultimo = fix; etiqueta.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
+    { minMeters: 0, minMs: 0, onError: (msg) => { etiqueta.textContent = `📍 ${msg} La foto saldrá "sin ubicación".`; } });
+  return { stop, loc: (fecha) => (ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null) };
+}
 
 /** [{id, name, blob|null, driveId, marcar, uploaded, creado}] for record {tabla, id, _archivos}. */
 export async function fotosDe(tabla, reg) {
@@ -45,8 +56,9 @@ export function verFoto(f) {
 
 /** Small thumbnail; photos only in Drive show a placeholder until opened. */
 export function miniatura(f, titulo) {
-  const img = f.blob
-    ? h('img', { alt: f.name, src: URL.createObjectURL(f.blob), onload: (e) => setTimeout(() => URL.revokeObjectURL(e.target.src), 1000) })
+  const url = f.blob ? URL.createObjectURL(f.blob) : null;
+  const img = url
+    ? h('img', { alt: f.name, src: url, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) })
     : h('div', { style: { width: '96px', height: '96px', display: 'grid', placeItems: 'center', border: '1px solid var(--line)', borderRadius: '8px' } }, '☁️');
   return h('figure', { onclick: () => verFoto(f) }, img, h('figcaption', {}, titulo || f.name), h('figcaption', {}, estado(f)));
 }

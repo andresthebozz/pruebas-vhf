@@ -8,7 +8,7 @@ const ROUTES = [
   [/^#\/sdt\/jornada\/([\w-]+)$/, () => import('./ui/jornada.js'), (m) => ({ id: m[1] })],
   [/^#\/sdt\/liquidacion$/, () => import('./ui/liquidacion.js')],
   [/^#\/sdt\/inventario$/, () => import('./ui/inventario.js')],
-  [/^#\/sdt\/inventario\/(\w+)(?:\/([\w-]+))?$/, () => import('./ui/inventario.js'), (m) => ({ vista: m[1], id: m[2] })],
+  [/^#\/sdt\/inventario\/(\w+)(?:\/([\w-]+))?(?:\?\w*)?$/, () => import('./ui/inventario.js'), (m) => ({ vista: m[1], id: m[2] })],
   [/^#\/ajustes$/, () => import('./ui/settings.js')],
   [/^#\/vhf$/, () => import('./ui/home.js')],
   [/^#\/vhf\/prueba\/nueva$/, () => import('./ui/testForm.js')],

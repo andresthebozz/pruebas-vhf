@@ -316,7 +316,7 @@ var FILAS = {
   },
   Liquidaciones: function (o) { return [o.id, o.tecnicoId, o.tecnico || '', o.periodo, o.estado || 'ABIERTA', o.dias == null ? 30 : o.dias, o.otrosDevengos || 0, o.otrosDescuentos || 0, o.neto || 0, new Date()]; },
   Productos: function (o) { return [o.id, o.nombre || '', o.categoria || '', o.marca || '', o.modelo || '', o.tipoControl || '', o.unidad || '', o.activo !== false ? 'Sí' : 'No', new Date()]; },
-  Activos: function (o) { return [o.id, o.producto || '', o.serial || '', o.mac || '', o.condicion || '', o.estado || '', o.ubicacion || '', o.bodega || '', o.fechaIngreso || '', o.registradoPor || '', new Date()]; },
+  Activos: function (o) { return [o.id, o.equipo || o.producto || '', o.serial || '', o.mac || '', o.condicion || '', o.estado || '', o.ubicacion || '', o.bodegaNombre || o.bodega || '', o.fechaIngreso || '', o.registradoPorNombre || o.registradoPor || '', new Date()]; },
   Bodegas: function (o) { return [o.id, o.nombre || '', o.ubicacion || '', o.jefe || '', o.activo !== false ? 'Sí' : 'No', new Date()]; },
   Movimientos: function (o) { return [o.id, o.tipo || '', o.fecha || '', o.activoId || '', o.equipo || '', o.ticket || '', o.destino || '', o.recibe || '', o.lat == null ? '' : o.lat, o.lon == null ? '' : o.lon, o.usuario || '', new Date()]; },
 };
@@ -396,7 +396,7 @@ function ownerFolder_(u, owner) {
   if (owner.tabla === 'Jornadas') return child_(child_(child_(root, 'Jornada'), o.tecnico || o.tecnicoId), String(o.fecha).slice(0, 7));
   if (owner.tabla === 'Liquidaciones') return child_(child_(root, 'Liquidaciones'), String(o.periodo));
   var inv = child_(root, 'Inventario');
-  if (owner.tabla === 'Activos') return child_(child_(inv, 'Equipos'), (o.serial || o.id) + (o.producto ? ' ' + o.producto : ''));
+  if (owner.tabla === 'Activos') return child_(child_(inv, 'Equipos'), String(o.serial || o.id) + (o.productoNombre ? ' ' + o.productoNombre : ''));
   if (owner.tabla === 'Movimientos') return child_(child_(inv, 'Movimientos'), String(o.fecha).slice(0, 7));
   return child_(inv, owner.tabla);
 }

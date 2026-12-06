@@ -3,7 +3,6 @@
 import { h, fill, setTitle, field, toast } from './components.js';
 import { get } from '../db.js';
 import { saveRegistro, addFotoRegistro } from '../store.js';
-import { startTrack } from '../gps.js';
 import { capturePhoto } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { syncSoon } from '../sync.js';
@@ -11,9 +10,8 @@ import { perfil, puede, festivosDe } from '../perfil.js';
 import { traerRegistros } from '../registros.js';
 import { abrirJornada, cerrarJornada, conMinutos, jornadaAbierta, nombreFoto, textoFoto, isoFecha } from '../jornadas.js';
 import { hm, TIPOS } from '../horas.js';
-import { fotosDe, miniatura } from './fotos.js';
+import { fotosDe, miniatura, gpsVivo } from './fotos.js';
 
-const GPS_FRESCO_MS = 2 * 60000;
 const TABLA = 'Jornadas';
 const extrasMin = (j) => TIPOS.reduce((s, t) => s + (j.min?.[t] || 0), 0);
 
@@ -26,13 +24,6 @@ function numeroDelDia(lista, j) {
 async function guardar(j, festivos) {
   const c = conMinutos(j, festivos);
   return saveRegistro(TABLA, c);
-}
-
-function gpsVivo(etiqueta) {
-  let ultimo = null;
-  const stop = startTrack((fix) => { ultimo = fix; etiqueta.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
-    { minMeters: 0, minMs: 0, onError: (msg) => { etiqueta.textContent = `📍 ${msg} La foto saldrá "sin ubicación".`; } });
-  return { stop, loc: (fecha) => (ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null) };
 }
 
 async function fotoJornada(j, tipo, file, fecha, loc, n) {
