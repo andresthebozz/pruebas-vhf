@@ -53,7 +53,8 @@ export async function mount(el) {
 
   const modo = nativeCap('BackgroundGeolocation')
     ? h('div.banner.verde', {}, 'App Android: la ruta se graba con la pantalla apagada y mientras usa otras apps.')
-    : h('div.banner.amarillo', {}, 'Versión web: la ruta solo se graba con la app abierta en pantalla.');
+    : h('div.banner.amarillo', {}, 'Versión web: la ruta solo se graba con la app abierta en pantalla. En Android instale la app: ',
+      h('a', { href: 'descargas/pruebas-vhf.apk' }, 'descargar app Android'), '.');
   fill(el,
     modo,
     h('section.card', {},

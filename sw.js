@@ -1,6 +1,6 @@
 // Service worker: app shell cache-first (works offline), map tiles
 // stale-while-revalidate, everything else (Apps Script, geocoding) network-only.
-const VERSION = 'vhf-v6';
+const VERSION = 'vhf-v7';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',
@@ -48,6 +48,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== self.location.origin) return; // network-only
+  if (url.pathname.includes('/descargas/')) return; // APK: always the latest, never cached
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
     return r;
