@@ -1,8 +1,10 @@
 // Recorrido: live map with route and colored points; tracking; actions.
 import { h, fill, setTitle, toast, dot } from './components.js';
-import { get, put, byTest } from '../db.js';
-import { saveTest, enqueue } from '../store.js';
-import { startTrack, keepAwake, accuracyWarning } from '../gps.js';
+import { get, byTest } from '../db.js';
+import { saveTest } from '../store.js';
+import { accuracyWarning } from '../gps.js';
+import { kmText } from '../reports/rows.js';
+import { recorder } from '../tracker.js';
 import { pointQuality, qualityColor, COLORS } from '../quality.js';
 
 export function pointIcon(point) {
@@ -61,24 +63,27 @@ export async function mount(el, { id }) {
   else map.setView([2.93, -75.28], 9); // Neiva por defecto
   const me = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#0b57d0', fillOpacity: 1 });
 
-  // --- tracking
-  let stop = null, release = null;
-  const startTracking = () => {
-    stop = startTrack(async (fix) => {
+  // --- tracking: the recorder keeps running when this screen closes (point form, photos…)
+  const offs = [];
+  const fixes = [...track];
+  const resumen = () => `${kmText(fixes)} · ${points.length} puntos`;
+  const listen = () => {
+    offs.push(recorder.onFix((fix) => {
       warn.hidden = !accuracyWarning(fix.acc);
+      warn.className = 'banner amarillo';
       warn.textContent = accuracyWarning(fix.acc) || '';
       line.addLatLng([fix.lat, fix.lon]);
+      fixes.push(fix);
       me.setLatLng([fix.lat, fix.lon]).addTo(map);
-      status.textContent = `Ruta grabando · ${line.getLatLngs().length} posiciones`;
-      await put('track', { testId: id, t: fix.t, lat: fix.lat, lon: fix.lon, alt: fix.alt, acc: fix.acc });
-      await enqueue('track', id);
-    }, { onError: (msg) => { warn.hidden = false; warn.className = 'banner rojo'; warn.textContent = msg; } });
-    release = keepAwake();
+      status.textContent = `Ruta grabando · ${resumen()}`;
+    }));
+    offs.push(recorder.onError((msg) => { warn.hidden = false; warn.className = 'banner rojo'; warn.textContent = msg; }));
   };
-  const stopTracking = () => { stop?.(); release?.(); stop = release = null; };
+  const startTracking = () => recorder.start(id);
+  const stopTracking = () => recorder.stop();
   const renderPause = () => {
     pauseBtn.textContent = test.rutaPausada ? '▶ Reanudar ruta' : '⏸ Pausar ruta';
-    status.textContent = test.rutaPausada ? 'Ruta en pausa' : `Ruta grabando · ${line.getLatLngs().length} posiciones`;
+    status.textContent = `${test.rutaPausada ? 'Ruta en pausa' : 'Ruta grabando'} · ${resumen()}`;
   };
   pauseBtn.onclick = async () => {
     test.rutaPausada = !test.rutaPausada;
@@ -86,6 +91,7 @@ export async function mount(el, { id }) {
     if (test.rutaPausada) stopTracking(); else startTracking();
     renderPause();
   };
+  listen();
   if (test.estado !== 'finalizada' && !test.rutaPausada) startTracking();
   renderPause();
   if (!navigator.onLine) toast('Sin internet: el mapa puede verse sin fondo. Los datos se guardan en el celular.');
@@ -97,5 +103,5 @@ export async function mount(el, { id }) {
   };
 
   setTimeout(() => map.invalidateSize(), 50);
-  return () => { stopTracking(); map.remove(); };
+  return () => { offs.forEach((off) => off()); map.remove(); };
 }

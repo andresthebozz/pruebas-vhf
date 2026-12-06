@@ -1,11 +1,11 @@
 // Service worker: app shell cache-first (works offline), map tiles
 // stale-while-revalidate, everything else (Apps Script, geocoding) network-only.
-const VERSION = 'vhf-v4';
+const VERSION = 'vhf-v5';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/db.js', 'js/model.js', 'js/quality.js', 'js/coords.js', 'js/config.js', 'js/settings.js',
-  'js/gps.js', 'js/camera.js', 'js/ocr.js', 'js/gpx.js', 'js/sync.js', 'js/store.js',
+  'js/gps.js', 'js/tracker.js', 'js/camera.js', 'js/ocr.js', 'js/gpx.js', 'js/sync.js', 'js/store.js',
   'js/reports/kml.js', 'js/reports/excel.js', 'js/reports/pdf.js', 'js/reports/routeImage.js', 'js/reports/data.js', 'js/reports/rows.js', 'js/reports/libs.js',
   'js/ui/components.js', 'js/ui/home.js', 'js/ui/settings.js', 'js/ui/testForm.js', 'js/ui/run.js',
   'js/ui/pointForm.js', 'js/ui/finish.js', 'js/ui/reports.js', 'js/ui/pointMedia.js', 'js/ui/pointOcr.js', 'js/ui/gpxImport.js',

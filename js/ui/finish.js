@@ -4,6 +4,7 @@ import { get, put, byTest } from '../db.js';
 import { saveTest, enqueue } from '../store.js';
 import { syncAll } from '../sync.js';
 import { keepAwake } from '../gps.js';
+import { recorder } from '../tracker.js';
 import { buildKML } from '../reports/kml.js';
 import { reportFileName } from '../reports/libs.js';
 import { DEFAULT_OBSERVACIONES } from '../model.js';
@@ -64,6 +65,7 @@ export async function mount(el, { id }) {
     test.observaciones = obs.value.trim();
     test.estado = 'finalizada';
     test.rutaPausada = true;
+    if (recorder.active() === id) recorder.stop();
     test.kmlPendiente = true;
     await saveTest(test);
     subirPrueba(id);

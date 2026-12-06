@@ -1,14 +1,14 @@
 // PDF report (A4): header, route map, summary per repeater, colored table,
 // photo record, observations and signatures.
 import { loadJsPDF, blobToDataURL, imageSize, toJpeg } from './libs.js';
-import { pointRow, qualityColumns } from './rows.js';
+import { pointRow, qualityColumns, kmText } from './rows.js';
 import { measurementLabels, reportTitle } from '../model.js';
 import { qualityColor, summary } from '../quality.js';
 
 const RGB = { verde: [30, 142, 62], amarillo: [249, 171, 0], rojo: [217, 48, 37] };
 const BLUE = [11, 87, 208];
 
-export async function buildPDF({ test, points, photos = [], routeImage = null }) {
+export async function buildPDF({ test, points, track = [], photos = [], routeImage = null }) {
   const JsPDF = await loadJsPDF();
   const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const W = doc.internal.pageSize.getWidth();
@@ -40,6 +40,7 @@ export async function buildPDF({ test, points, photos = [], routeImage = null })
       ['Campo / Sector', test.campo, 'Marca y modelo repetidor', test.repetidorModelo],
       ['Zona', test.zona, 'Banda', test.banda],
       ['Repetidores', test.repetidores.map((r) => r.nombre).join(', '), 'Puntos evaluados', String(sorted.length)],
+      ['Recorrido', track.length > 1 ? kmText(track) : 'Sin ruta grabada', '', ''],
     ],
     margin: { left: M, right: M },
   });

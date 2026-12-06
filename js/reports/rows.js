@@ -1,6 +1,11 @@
 // Values shared by every report (KML, Excel, PDF), one object per point. Pure.
-import { formatDMS, distanceMeters } from '../coords.js';
+import { formatDMS, distanceMeters, routeKm } from '../coords.js';
 import { measurementLabels, siNo } from '../model.js';
+
+/** "12.3 km" for the recorded route. */
+export function kmText(track) {
+  return `${routeKm(track).toFixed(1).replace('.', ',')} km`;
+}
 
 /** Location used in reports: Garmin when present, else phone (flagged). */
 export function reportLocation(point) {

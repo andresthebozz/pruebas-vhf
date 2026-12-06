@@ -28,6 +28,9 @@ export function parseDMS(text, defaultHemi) {
     hemi = trail[1]; s = s.slice(0, -trail[0].length);
   }
   s = s.trim();
+  // "2 25 30.8" or "2 25.5": degrees, minutes[, seconds] separated by spaces.
+  const sp = s.match(/^(\d+)\s+(\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?$/);
+  if (sp) s = `${sp[1]}°${sp[2]}'${sp[3] !== undefined ? sp[3] + '"' : ''}`;
 
   let value;
   const dec = s.match(/^(-?\d+(?:\.\d+)?)°?$/);
@@ -58,6 +61,17 @@ export function formatDMS(dec, axis) {
   if (s >= 60) { s = 0; m += 1; }
   if (m >= 60) { m = 0; d += 1; }
   return `${d}°${m}'${s.toFixed(2)}" ${hemi}`;
+}
+
+/** Route length in km; skips fixes worse than maxAcc meters (GPS jumps). */
+export function routeKm(track, maxAcc = 50) {
+  let m = 0, prev = null;
+  for (const f of track) {
+    if (Number.isFinite(f.acc) && f.acc > maxAcc) continue;
+    if (prev) m += distanceMeters(prev, f);
+    prev = f;
+  }
+  return m / 1000;
 }
 
 /** Great-circle distance in meters (haversine). */

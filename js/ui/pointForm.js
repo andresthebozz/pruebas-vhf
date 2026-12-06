@@ -65,8 +65,8 @@ export async function mount(el, { id, pid }) {
   };
 
   // --- Garmin
-  const gLat = h('input', { inputmode: 'text', placeholder: `2°37'17.62"`, value: point.garmin ? formatDMS(point.garmin.lat, 'lat').replace(/ [NS]$/, '') : '' });
-  const gLon = h('input', { inputmode: 'text', placeholder: `75°32'0.19"`, value: point.garmin ? formatDMS(point.garmin.lon, 'lon').replace(/ [EW]$/, '') : '' });
+  const gLat = h('input', { inputmode: 'text', placeholder: '2 37 17.62', value: point.garmin ? formatDMS(point.garmin.lat, 'lat').replace(/ [NS]$/, '') : '' });
+  const gLon = h('input', { inputmode: 'text', placeholder: '75 32 0.19', value: point.garmin ? formatDMS(point.garmin.lon, 'lon').replace(/ [EW]$/, '') : '' });
   const gAlt = h('input', { type: 'number', inputmode: 'decimal', placeholder: 'm', value: point.garmin?.alt ?? '' });
   const gErr = h('div.error', { hidden: true });
   const compareBadge = h('div', {});
@@ -103,6 +103,14 @@ export async function mount(el, { id, pid }) {
       c.altWarn ? h('div.banner.amarillo', {}, `La altura difiere ${c.altDiff} m entre Garmin y celular.`) : null,
     );
   }
+  // Typed with spaces ("2 25 30.8"): show it back as 2°25'30.80" so the user sees how it was read.
+  const tidy = (input, axis) => input.addEventListener('change', () => {
+    try {
+      if (!/\d\s+\d/.test(input.value) || /[°'"]/.test(input.value)) return;
+      input.value = formatDMS(parseDMS(input.value, point.hemi[axis]), axis).replace(/ [NSEW]$/, '');
+    } catch { /* readGarmin shows the error */ }
+  });
+  tidy(gLat, 'lat'); tidy(gLon, 'lon');
   for (const i of [gLat, gLon, gAlt]) i.addEventListener('change', readGarmin);
 
   // --- mediciones
@@ -171,6 +179,7 @@ export async function mount(el, { id, pid }) {
       h('button.btn', { type: 'button', onclick: actualizar, style: { marginTop: '8px' } }, 'Actualizar ubicación')),
     h('section.card', { id: 'garmin' }, h('h2', {}, 'Coordenadas del Garmin'),
       h('div', { 'data-ocr-garmin': '' }),
+      h('p.muted', {}, 'Puede escribirlas con espacios: 2 25 30.8 (grados minutos segundos).'),
       field('Latitud', h('div.dbm-line', {}, gLat, hemiBtn('lat', 'N', 'S'))),
       field('Longitud', h('div.dbm-line', {}, gLon, hemiBtn('lon', 'W', 'E'))),
       field('Altura SNM (m)', gAlt), gErr, compareBadge),

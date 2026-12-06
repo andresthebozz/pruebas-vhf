@@ -2,7 +2,7 @@
 // one folder (layer) per repeater. Pure.
 import { pointQuality, repeaterQuality, qualityColor } from '../quality.js';
 import { measurementLabels } from '../model.js';
-import { pointRow, reportLocation } from './rows.js';
+import { pointRow, reportLocation, kmText } from './rows.js';
 
 // KML colors are aabbggrr.
 const KML_COLORS = { verde: 'ff3e8e1e', amarillo: 'ff00abf9', rojo: 'ff2530d9' };
@@ -57,7 +57,7 @@ export function buildKML(test, points, track, mediaLinks = {}) {
   const lineStyle = '<Style id="ruta"><LineStyle><color>ffd28a1a</color><width>4</width></LineStyle></Style>';
   const coords = track.map((f) => `${f.lon},${f.lat},${Number.isFinite(f.alt) ? Math.round(f.alt) : 0}`).join(' ');
   const folders = [
-    `<Folder><name>Ruta</name><Placemark><name>Recorrido</name><styleUrl>#ruta</styleUrl><LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString></Placemark></Folder>`,
+    `<Folder><name>Ruta</name><Placemark><name>Recorrido (${kmText(track)})</name><styleUrl>#ruta</styleUrl><LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString></Placemark></Folder>`,
     `<Folder><name>General</name>${located.map((p) => placemark(test, p, qualityColor(pointQuality(p)), mediaLinks)).join('')}</Folder>`,
   ];
   if (test.tipo !== 'ruta') {

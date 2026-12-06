@@ -1,7 +1,7 @@
 // Excel report in the team's existing layout, improved: colored quality cells,
 // Garmin-vs-phone difference, route map, photo sheet and a flat data sheet.
 import { loadExcelJS, blobToDataURL, imageSize } from './libs.js';
-import { pointRow, qualityColumns } from './rows.js';
+import { pointRow, qualityColumns, kmText } from './rows.js';
 import { measurementLabels, reportTitle } from '../model.js';
 import { qualityColor, summary } from '../quality.js';
 
@@ -29,7 +29,7 @@ async function addPicture(wb, ws, blob, tl, widthPx) {
   return Math.round((widthPx * height) / width);
 }
 
-export async function buildExcel({ test, points, photos = [], routeImage = null }) {
+export async function buildExcel({ test, points, track = [], photos = [], routeImage = null }) {
   const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Pruebas VHF';
@@ -64,6 +64,7 @@ export async function buildExcel({ test, points, photos = [], routeImage = null 
     ['Campo / Sector:', test.campo, 'Banda:', test.banda],
     ['Lugar / recorrido:', test.lugar, 'Tipo de prueba:', test.tipo === 'ruta' ? 'Prueba de ruta' : 'Prueba de cubrimiento'],
     ['Zona:', test.zona, 'Repetidores:', test.repetidores.map((r) => r.nombre).join(', ')],
+    ['Recorrido:', track.length > 1 ? kmText(track) : 'Sin ruta grabada', 'Puntos evaluados:', String(points.length)],
   ];
   const half = Math.max(4, Math.floor(last / 2));
   info.forEach(([k1, v1, k2, v2], i) => {
@@ -75,7 +76,7 @@ export async function buildExcel({ test, points, photos = [], routeImage = null 
   });
 
   // Route map
-  let row = 10;
+  let row = 11;
   ws.getCell(row, 1).value = 'RECORRIDO DE LAS PRUEBAS';
   ws.getCell(row, 1).font = { bold: true };
   row++;

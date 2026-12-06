@@ -53,6 +53,18 @@ onSyncChange((st) => {
   badge.title = st.nombre || '';
 });
 
+// Route recording survives screen changes; resume it if the app was closed mid-route.
+const { recorder } = await import('./tracker.js');
+recorder.onGap((min) => toast(`La ruta no se grabó durante ${min} min (pantalla apagada o app cerrada). Deje la app abierta en pantalla mientras recorre.`, 'rojo'));
+{
+  const pid = recorder.pendiente();
+  const t = pid && (await all('tests')).find((x) => x.id === pid);
+  if (t && t.estado !== 'finalizada' && !t.rutaPausada) {
+    recorder.start(pid);
+    toast(`Ruta de ${t.lugar} grabando de nuevo.`);
+  } else if (pid) recorder.stop();
+}
+
 autoSync(async (r) => {
   if ((location.hash || '#/') === '#/') render();
   if (!r || r.error || r.errores) return;
