@@ -1,4 +1,5 @@
 // Small UI helpers shared by all screens.
+import { nativeCap } from '../gps.js';
 import { qualityColor } from '../quality.js';
 
 /** Creates an element: h('div.card', {onclick}, child, ...). */
@@ -78,7 +79,19 @@ export function setTitle(text, back) {
   b.onclick = back ? () => { location.hash = back; } : null;
 }
 
-export function downloadBlob(blob, name) {
+/** Saves a file. In the Android app (no browser downloads) it opens the Share sheet instead. */
+export async function downloadBlob(blob, name, { cap = nativeCap('Share') && nativeCap('Filesystem') } = {}) {
+  if (cap) {
+    const data = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1]);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+    const { uri } = await cap.nativePromise('Filesystem', 'writeFile', { path: name, data, directory: 'CACHE' });
+    await cap.nativePromise('Share', 'share', { title: name, files: [uri] });
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name });
   document.body.append(a);

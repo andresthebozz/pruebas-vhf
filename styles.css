@@ -87,6 +87,7 @@ input.pendiente { background: #fff6d6; border-color: var(--amarillo); }
 .banner { padding: 10px 12px; border-radius: 10px; font-weight: 600; margin: 8px 0; }
 .banner.amarillo { background: #fef7e0; color: #7a4f00; }
 .banner.rojo { background: #fce8e6; color: var(--rojo); }
+.banner.verde { background: #e6f4ea; color: var(--verde); }
 .banner.info { background: #e8f0fe; color: var(--primary); }
 .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .thumbs figure { margin: 0; position: relative; width: 96px; }

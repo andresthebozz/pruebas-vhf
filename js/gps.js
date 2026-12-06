@@ -30,23 +30,59 @@ export function getFix({ timeoutMs = 15000, geolocation = navigator.geolocation 
   });
 }
 
+/** Drops fixes closer than minMeters AND sooner than minMs after the last kept one. */
+function thinner(onFix, minMeters, minMs) {
+  let last = null;
+  return (fix) => {
+    if (last && distanceMeters(last, fix) < minMeters && fix.t - last.t < minMs) return;
+    last = fix;
+    onFix(fix);
+  };
+}
+
 /**
  * Starts route tracking. Calls onFix for fixes at least minMeters or minMs apart,
  * and onError with a Spanish message. Returns stop().
  */
 export function startTrack(onFix, { minMeters = 10, minMs = 5000, onError = () => {}, geolocation = navigator.geolocation } = {}) {
-  let last = null;
+  const keep = thinner(onFix, minMeters, minMs);
   const id = geolocation.watchPosition(
-    (pos) => {
-      const fix = toFix(pos);
-      if (last && distanceMeters(last, fix) < minMeters && fix.t - last.t < minMs) return;
-      last = fix;
-      onFix(fix);
-    },
+    (pos) => keep(toFix(pos)),
     (err) => onError(errorMessage(err)),
     { enableHighAccuracy: true, maximumAge: 0 },
   );
   return () => geolocation.clearWatch(id);
+}
+
+/** The Capacitor bridge when running inside the Android app and `plugin` is installed, else null. */
+export function nativeCap(plugin, win = globalThis) {
+  const c = win.Capacitor;
+  return c?.isNativePlatform?.() && c.isPluginAvailable?.(plugin) ? c : null;
+}
+
+/**
+ * Route tracking in the Android app: a foreground service with a fixed notification keeps
+ * the GPS running with the screen off or while WhatsApp / calls are in use. Returns stop().
+ */
+export function startNativeTrack(onFix, { minMeters = 10, minMs = 5000, onError = () => {}, cap = nativeCap('BackgroundGeolocation') } = {}) {
+  const keep = thinner(onFix, minMeters, minMs);
+  const id = cap.nativeCallback('BackgroundGeolocation', 'addWatcher', {
+    backgroundTitle: 'Pruebas VHF',
+    backgroundMessage: 'Grabando la ruta de la prueba',
+    requestPermissions: true,
+    stale: false,
+    distanceFilter: 5,
+  }, (loc, err) => {
+    if (err) {
+      onError(err.code === 'NOT_AUTHORIZED'
+        ? 'No hay permiso para usar la ubicación. Actívelo en Ajustes del celular → Aplicaciones → Pruebas VHF → Permisos.'
+        : 'No se pudo usar el GPS del celular.');
+      return;
+    }
+    if (!loc) return;
+    keep({ lat: loc.latitude, lon: loc.longitude, alt: Number.isFinite(loc.altitude) ? loc.altitude : null, acc: loc.accuracy, t: loc.time ?? Date.now() });
+  });
+  return () => { cap.nativePromise('BackgroundGeolocation', 'removeWatcher', { id }).catch(() => {}); };
 }
 
 /** Keeps the screen on while tracking; re-acquires when the app becomes visible. Returns release(). */

@@ -53,9 +53,9 @@ async function detailView(el, id, preferDrive) {
     btn.disabled = false;
   };
 
-  const excel = run(async (d) => { status.textContent = 'Generando Excel…'; downloadBlob(await buildExcel(d), reportFileName(d.test, 'xlsx')); });
-  const pdf = run(async (d) => { status.textContent = 'Generando PDF…'; downloadBlob(await buildPDF(d), reportFileName(d.test, 'pdf')); });
-  const kml = run(async (d) => downloadBlob(new Blob([buildKML(d.test, d.points, d.track, d.mediaLinks)], { type: 'application/vnd.google-earth.kml+xml' }), reportFileName(d.test, 'kml')));
+  const excel = run(async (d) => { status.textContent = 'Generando Excel…'; await downloadBlob(await buildExcel(d), reportFileName(d.test, 'xlsx')); });
+  const pdf = run(async (d) => { status.textContent = 'Generando PDF…'; await downloadBlob(await buildPDF(d), reportFileName(d.test, 'pdf')); });
+  const kml = run(async (d) => await downloadBlob(new Blob([buildKML(d.test, d.points, d.track, d.mediaLinks)], { type: 'application/vnd.google-earth.kml+xml' }), reportFileName(d.test, 'kml')));
 
   const pend = source === 'local' ? await pendingCount() : 0;
   const t = localTest || (await api('getTest', { id }).then((r) => r.test).catch(() => ({ lugar: 'Prueba', fecha: '' })));

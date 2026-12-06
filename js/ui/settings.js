@@ -3,6 +3,7 @@ import { h, fill, field, toast, setTitle } from './components.js';
 import { loadSettings, saveSettings } from '../settings.js';
 import { parseConfig, encodeConfig } from '../config.js';
 import { api } from '../sync.js';
+import { nativeCap } from '../gps.js';
 
 export async function mount(el) {
   setTitle('Ajustes', '#/');
@@ -50,7 +51,11 @@ export async function mount(el) {
     catch { pegar.value = codigo; pegar.select(); toast('Copie el código del recuadro.', 'verde'); }
   };
 
-  fill(el, 
+  const modo = nativeCap('BackgroundGeolocation')
+    ? h('div.banner.verde', {}, 'App Android: la ruta se graba con la pantalla apagada y mientras usa otras apps.')
+    : h('div.banner.amarillo', {}, 'Versión web: la ruta solo se graba con la app abierta en pantalla.');
+  fill(el,
+    modo,
     h('section.card', {},
       h('h2', {}, 'Conexión con Google Drive'),
       field('Código de configuración', pegar, 'Pegue el texto que empieza con vhf1: (sale en la hoja: Pruebas VHF → Configurar).'),

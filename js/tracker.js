@@ -1,6 +1,6 @@
 // Route recording for the whole app: keeps running while the user fills a point,
 // takes photos or opens other screens. Only Pause, Finalizar or closing the app stop it.
-import { startTrack, keepAwake } from './gps.js';
+import { startTrack, startNativeTrack, nativeCap, keepAwake } from './gps.js';
 
 const KEY = 'rutaActiva';
 const GAP_MS = 60000;
@@ -50,4 +50,10 @@ async function saveFix(testId, fix) {
   await enqueue('track', testId);
 }
 
-export const recorder = createRecorder({ save: saveFix });
+// In the Android app the GPS runs in a foreground service: no need to keep the screen on.
+const native = () => !!nativeCap('BackgroundGeolocation');
+export const recorder = createRecorder({
+  save: saveFix,
+  startTrack: (onFix, opts) => (native() ? startNativeTrack : startTrack)(onFix, opts),
+  keepAwake: () => (native() ? () => {} : keepAwake()),
+});
