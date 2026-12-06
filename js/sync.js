@@ -3,7 +3,7 @@
 import { get, put, del, all, byTest, getSetting, setSetting } from './db.js';
 
 export const CHUNK = 5 * 1024 * 1024; // multiple of 256 KiB, as Drive requires
-const ORDER = { test: 0, point: 1, track: 2, media: 3 };
+const ORDER = { visita: 0, test: 0, point: 1, track: 2, media: 3 };
 
 export async function pendingCount() {
   return (await all('queue')).length;
@@ -41,8 +41,8 @@ async function uploadMedia(rec, fetchImpl, onProgress) {
   if (!rec.driveId) {
     if (!rec.uploadUrl) {
       const start = await api('startUpload', {
-        testId: rec.testId, pointId: rec.pointId, mediaId: rec.id, name: rec.name, mime: rec.mime, size,
-        subfolder: rec.kind === 'video' ? 'videos' : rec.kind === 'kml' ? '' : 'fotos',
+        testId: rec.testId, pointId: rec.pointId, visitaId: rec.visitaId, mediaId: rec.id, name: rec.name, mime: rec.mime, size,
+        subfolder: rec.visitaId || rec.kind === 'kml' ? '' : rec.kind === 'video' ? 'videos' : 'fotos',
       }, fetchImpl);
       if (start.done) { rec.driveId = start.driveId; rec.url = start.url; } else { rec.uploadUrl = start.uploadUrl; rec.uploadedBytes = 0; }
       await put('media', rec);
@@ -74,7 +74,7 @@ async function uploadMedia(rec, fetchImpl, onProgress) {
       await put('media', rec);
     }
   }
-  const fin = await api('finishUpload', { testId: rec.testId, pointId: rec.pointId, mediaId: rec.id, driveId: rec.driveId, name: rec.name, kind: rec.kind }, fetchImpl);
+  const fin = await api('finishUpload', { testId: rec.testId, pointId: rec.pointId, visitaId: rec.visitaId, mediaId: rec.id, driveId: rec.driveId, name: rec.name, kind: rec.kind }, fetchImpl);
   rec.url = fin.url || rec.url || `https://drive.google.com/file/d/${rec.driveId}/view`;
   rec.uploaded = true;
   rec.uploadUrl = null;
@@ -82,7 +82,10 @@ async function uploadMedia(rec, fetchImpl, onProgress) {
 }
 
 async function process(item, fetchImpl, onProgress) {
-  if (item.kind === 'test') {
+  if (item.kind === 'visita') {
+    const visita = await get('visitas', item.refId);
+    if (visita) await api('upsertVisita', { visita }, fetchImpl);
+  } else if (item.kind === 'test') {
     const test = await get('tests', item.refId);
     if (test) await api('upsertTest', { test }, fetchImpl);
   } else if (item.kind === 'point') {
@@ -99,7 +102,7 @@ async function process(item, fetchImpl, onProgress) {
   }
 }
 
-const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido' };
+const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido', visita: 'Visita' };
 
 async function itemName(item) {
   if (item.kind === 'media') return (await get('media', item.refId))?.name || 'Archivo';

@@ -6,6 +6,9 @@
  * hojas "Pruebas", "Puntos", "Ruta" y "Archivos", y guarda fotos y videos en
  * Drive dentro de la carpeta "Pruebas de Cobertura VHF".
  *
+ * SHEKINAAP: las visitas de la Cámara SDT van a la hoja "Visitas" y sus fotos a
+ * Drive en "SHEKINAAP/Fotos/<AAAA-MM>/<AAAA-MM-DD> <sitio>".
+ *
  * Configuración: en la hoja, menú "Pruebas VHF → Configurar" (pide la clave y la
  * dirección /exec y muestra el código para la app). Se guarda en las propiedades
  * del script:
@@ -30,7 +33,9 @@ var HEADERS = {
   })(),
   Ruta: ['Prueba ID', 'Seq', 'Hora', 'Lat', 'Lon', 'Alt', 'Precisión'],
   Archivos: ['Media ID', 'Prueba ID', 'Punto ID', 'Tipo', 'Nombre', 'Drive ID', 'Enlace', 'Fecha'],
+  Visitas: ['ID', 'Fecha', 'Sitio', 'Nota', 'Carpeta', 'Actualizado', 'Datos (JSON)'],
 };
+var SHK_ROOT_NAME = 'SHEKINAAP';
 
 // ---------- entry points ----------
 
@@ -115,6 +120,7 @@ function dispatch_(b) {
   switch (b.action) {
     case 'ping': return { ok: true };
     case 'upsertTest': return upsertTest_(b.test);
+    case 'upsertVisita': return upsertVisita_(b.visita);
     case 'upsertPoints': return upsertPoints_(b.testId, b.points);
     case 'appendTrack': return appendTrack_(b.testId, b.fixes || []);
     case 'startUpload': return startUpload_(b);
@@ -206,6 +212,42 @@ function testFolder_(test) {
   return f;
 }
 
+// ---------- SHEKINAAP: Cámara SDT ----------
+
+function shkRoot_() {
+  var id = prop_('ROOT_SHK_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recreate */ } }
+  var f = child_(DriveApp.getRootFolder(), SHK_ROOT_NAME);
+  PropertiesService.getScriptProperties().setProperty('ROOT_SHK_ID', f.getId());
+  return f;
+}
+
+/** SHEKINAAP/Fotos/<AAAA-MM>/<AAAA-MM-DD> <sitio> */
+function visitaFolder_(v) {
+  var props = PropertiesService.getScriptProperties();
+  var key = 'FOLDER_V_' + v.id;
+  var id = props.getProperty(key);
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recreate */ } }
+  var mes = child_(child_(shkRoot_(), 'Fotos'), String(v.fecha).slice(0, 7));
+  var f = child_(mes, v.fecha + ' ' + (v.sitio || 'Sin sitio'));
+  props.setProperty(key, f.getId());
+  return f;
+}
+
+function findVisita_(id) {
+  var r = rows_('Visitas');
+  for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return JSON.parse(r[i][6]);
+  return null;
+}
+
+function upsertVisita_(v) {
+  return withLock_(function () {
+    var folder = visitaFolder_(v);
+    upsertRow_(sheet_('Visitas'), v.id, [v.id, v.fecha, v.sitio || '', v.nota || '', folder.getUrl(), new Date(), JSON.stringify(v)]);
+    return { ok: true };
+  });
+}
+
 function findTest_(id) {
   var r = rows_('Pruebas');
   for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return JSON.parse(r[i][18]);
@@ -288,10 +330,17 @@ function appendTrack_(testId, fixes) {
 function startUpload_(b) {
   var done = rows_('Archivos').filter(function (r) { return String(r[0]) === String(b.mediaId); })[0];
   if (done) return { ok: true, done: true, driveId: done[5], url: done[6] };
-  var test = findTest_(b.testId);
-  if (!test) throw new Error('La prueba aún no está en el servidor');
-  var folder = testFolder_(test);
-  if (b.subfolder) folder = child_(folder, b.subfolder);
+  var folder;
+  if (b.visitaId) {
+    var visita = findVisita_(b.visitaId);
+    if (!visita) throw new Error('La visita aún no está en el servidor');
+    folder = visitaFolder_(visita);
+  } else {
+    var test = findTest_(b.testId);
+    if (!test) throw new Error('La prueba aún no está en el servidor');
+    folder = testFolder_(test);
+    if (b.subfolder) folder = child_(folder, b.subfolder);
+  }
   var origin = prop_('APP_ORIGIN') || APP_ORIGIN_DEFAULT;
   var headers = {
     Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
@@ -316,7 +365,8 @@ function finishUpload_(b) {
     var file = DriveApp.getFileById(b.driveId);
     if (prop_('COMPARTIR_ENLACE') === 'true') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     var url = fileUrl_(b.driveId);
-    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, b.testId, b.pointId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
+    var owner = b.visitaId ? 'V:' + b.visitaId : b.testId;
+    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, owner, b.pointId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
     if (b.pointId) {
       // Refresh the point's photo links.
       var sh = sheet_('Puntos');
