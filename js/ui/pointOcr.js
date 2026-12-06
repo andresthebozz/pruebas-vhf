@@ -1,6 +1,6 @@
 // Foto de pantalla → valores precargados (dBm del radio, coordenadas del Garmin).
-// Only the photo whose reading was used is kept as evidence (one per field; a retake
-// replaces it). Values stay highlighted until the user confirms.
+// The photo is kept as evidence for the report even when it cannot be read
+// (one per field; a retake replaces it). Values stay highlighted until the user confirms.
 import { h, toast } from './components.js';
 import { capturePhoto, resizeImage, mediaName } from '../camera.js';
 import { readScreen, extractDbm, extractGarmin } from '../ocr.js';
@@ -50,8 +50,8 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           const r = await shoot('el nivel de señal', extractDbm);
           if (!r) return;
           const v = r.value;
-          if (v === null) return toast('No se pudo leer el dBm. Acerque más el celular a la pantalla o escríbalo a mano.', 'rojo');
           await keep(point, `dbm${i}`, r.blob, 'radio');
+          if (v === null) return toast('No se pudo leer el dBm. La foto quedó guardada para el informe; escriba el valor a mano.', 'rojo');
           markPending(input, String(Math.abs(v)));
           toast('Leído de la foto — confirme el valor (toque el campo y Enter, o corríjalo)');
         } catch (e) { toast(e.message, 'rojo'); }
@@ -71,8 +71,11 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           const r = await shoot('la pantalla del Garmin', (t) => extractGarmin(t, point.phone));
           if (!r) return;
           const g = r.value;
-          if (!g) return toast('No se pudieron leer las coordenadas. Tome la foto más de cerca, que la pantalla del Garmin llene casi toda la foto, o escríbalas a mano.', 'rojo');
           await keep(point, 'garmin', r.blob, 'gps');
+          if (!g) {
+            box.replaceChildren(h('div.banner.amarillo', {}, 'No se pudieron leer las coordenadas. La foto quedó guardada para el informe: escríbalas a mano (ej.: 2 25 30.8).'));
+            return;
+          }
           point.hemi.lat = g.lat < 0 ? 'S' : 'N';
           point.hemi.lon = g.lon < 0 ? 'W' : 'E';
           markPending(gLat, formatDMS(g.lat, 'lat').replace(/ [NS]$/, ''), { boton: false });
