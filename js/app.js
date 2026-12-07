@@ -5,6 +5,13 @@ import { autoSync, onSyncChange } from './sync.js';
 import { all } from './db.js';
 import { matchRoute } from './routes.js';
 
+import { vigilarActualizaciones } from './actualizar.js';
+
+// First thing: catch a new version installed while the app is starting.
+if ('serviceWorker' in navigator) {
+  vigilarActualizaciones({ sw: navigator.serviceWorker, win: window, loc: location, doc: document });
+}
+
 let cleanup = null;
 
 async function render() {
