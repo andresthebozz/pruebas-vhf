@@ -43,8 +43,13 @@ async function detailView(el, id, preferDrive) {
   const status = h('div.muted', {});
   let cache = null;
   const data = async () => {
-    if (!cache) cache = await loadReportData(id, source, { onProgress: (m) => { status.textContent = m; } });
-    return cache;
+    if (cache) return cache;
+    const d = await loadReportData(id, source, { onProgress: (m) => { status.textContent = m; } });
+    if (d.faltan?.length) {
+      // Not cached: the next download tries those photos again.
+      toast(`No se pudo bajar de Drive: ${d.faltan.join(', ')}. El archivo sale sin esa foto; vuelva a tocar Descargar para intentarlo de nuevo.`, 'rojo');
+    } else cache = d;
+    return d;
   };
   const run = (fn) => async (ev) => {
     const btn = ev.currentTarget;

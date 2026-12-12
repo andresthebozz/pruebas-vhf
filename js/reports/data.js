@@ -2,7 +2,7 @@
 import { get, byTest } from '../db.js';
 import { api } from '../sync.js';
 import { renderRouteImage } from './routeImage.js';
-import { reportPhotos } from './rows.js';
+import { reportPhotos, USOS_INFORME } from './rows.js';
 
 function b64ToBlob(b64, mime) {
   const bin = atob(b64);
@@ -11,9 +11,29 @@ function b64ToBlob(b64, mime) {
   return new Blob([bytes], { type: mime });
 }
 
-/** {test, points, track, photos:[{pointId, uso, name, blob}] (uso: sitio|gps|radio), mediaLinks:{id:url}, routeImage, folderUrl?} */
+/**
+ * Downloads the report photos from Drive, retrying each one (Google sometimes fails for a moment).
+ * Returns {photos:[{pointId, uso, name, blob}], fallidas:[{pointId, uso}]}.
+ */
+export async function bajarFotos(wanted, getMedia, { intentos = 3, espera = 1500, onProgress } = {}) {
+  const photos = [];
+  const fallidas = [];
+  let i = 0;
+  for (const { pointId, uso, m } of wanted) {
+    onProgress?.(`Descargando fotos ${++i} de ${wanted.length}…`);
+    let f = null;
+    for (let n = 0; n < intentos && !f; n++) {
+      try { f = await getMedia(m.driveId); } catch { if (n < intentos - 1) await new Promise((r) => setTimeout(r, espera)); }
+    }
+    if (f) photos.push({ pointId, uso, name: m.name, blob: b64ToBlob(f.base64, f.mime) });
+    else fallidas.push({ pointId, uso });
+  }
+  return { photos, fallidas };
+}
+
+/** {test, points, track, photos:[{pointId, uso, name, blob}] (uso: sitio|gps|radio), mediaLinks:{id:url}, routeImage, folderUrl?, faltan:[text of photos that could not be downloaded]} */
 export async function loadReportData(testId, source, { onProgress } = {}) {
-  let test, points, track, photos = [], mediaLinks = {}, folderUrl = null;
+  let test, points, track, photos = [], mediaLinks = {}, folderUrl = null, faltan = [];
   if (source === 'local') {
     test = await get('tests', testId);
     if (!test) throw new Error('La prueba no está en este celular');
@@ -29,16 +49,14 @@ export async function loadReportData(testId, source, { onProgress } = {}) {
     folderUrl = r.folderUrl;
     for (const m of r.media) mediaLinks[m.id] = m.url;
     const wanted = reportPhotos(points, r.media.map((m) => ({ ...m, mime: /\.(mp4|mov|webm|3gp|kml)$/i.test(m.name) ? 'video/x' : 'image/jpeg' })));
-    let i = 0;
-    for (const { pointId, uso, m } of wanted) {
-      onProgress?.(`Descargando fotos ${++i} de ${wanted.length}…`);
-      try {
-        const f = await api('getMedia', { driveId: m.driveId });
-        photos.push({ pointId, uso, name: m.name, blob: b64ToBlob(f.base64, f.mime) });
-      } catch { /* skip a photo that cannot be read */ }
-    }
+    const r2 = await bajarFotos(wanted, (driveId) => api('getMedia', { driveId }), { onProgress });
+    photos = r2.photos;
+    faltan = r2.fallidas.map(({ pointId, uso }) => {
+      const p = points.find((x) => x.id === pointId);
+      return `punto ${p ? p.numero : '?'} (${USOS_INFORME.find((u) => u.uso === uso).titulo})`;
+    });
   }
   onProgress?.('Dibujando el mapa…');
   const routeImage = await renderRouteImage(test, points, track);
-  return { test, points, track, photos, mediaLinks, routeImage, folderUrl };
+  return { test, points, track, photos, mediaLinks, routeImage, folderUrl, faltan };
 }
