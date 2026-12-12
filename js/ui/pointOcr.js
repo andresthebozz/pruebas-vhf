@@ -5,8 +5,7 @@ import { h, toast } from './components.js';
 import { capturePhoto, resizeImage, mediaName } from '../camera.js';
 import { readScreen, extractDbm, extractGarmin } from '../ocr.js';
 import { formatDMS } from '../coords.js';
-import { addMedia } from './pointMedia.js';
-import { del } from '../db.js';
+import { addMedia, quitarMedia } from './pointMedia.js';
 
 const kept = new Map(); // field → media id of the photo used for it
 
@@ -25,10 +24,7 @@ async function shoot(label, extract) {
 
 async function keep(point, field, blob, tipo) {
   const prev = kept.get(field);
-  if (prev && point.media.includes(prev)) {
-    await del('media', prev);
-    point.media = point.media.filter((m) => m !== prev);
-  }
+  if (prev && point.media.includes(prev)) await quitarMedia(point, prev);
   const rec = await addMedia(point, 'pantalla', blob, mediaName(point, tipo, new Date(), point.phone || point.garmin, 'image/jpeg'));
   kept.set(field, rec.id);
 }

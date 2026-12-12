@@ -1,6 +1,6 @@
 // Service worker: app shell cache-first (works offline), map tiles
 // stale-while-revalidate, everything else (Apps Script, geocoding) network-only.
-const VERSION = 'vhf-v12';
+const VERSION = 'vhf-v13';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'img/sdt-logo.png', 'img/sdt-logo-negro.png',

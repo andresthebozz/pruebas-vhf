@@ -1,6 +1,7 @@
 // Punto: identificación, GPS celular vs. Garmin, dBm y calidad por repetidor,
 // pánico / GPS del radio, observación y evidencias (fotos, videos).
-import { h, fill, field, toast, setTitle, qualityPicker } from './components.js';
+import { h, fill, field, toast, setTitle, qualityPicker, confirmDialog } from './components.js';
+import { fotosFaltantes, USOS_INFORME } from '../reports/rows.js';
 import { get, getSetting, setSetting, byTest } from '../db.js';
 import { newPoint, normalizeDbm, nextPointNumber, measurementLabels } from '../model.js';
 import { parseDMS, formatDMS, compareFixes } from '../coords.js';
@@ -159,6 +160,14 @@ export async function mount(el, { id, pid }) {
     if (!point.garmin && !point.phone) return toast('Falta ubicación: escriba las coordenadas del Garmin o espere el GPS', 'rojo');
     if (dbmErrors.some((e) => !e.hidden)) return toast('Revise los valores de dBm', 'rojo');
     if (el.querySelector('input.pendiente')) return toast('Confirme los valores leídos de la foto (resaltados en amarillo)', 'rojo');
+    const media = (await Promise.all(point.media.map((m) => get('media', m)))).filter(Boolean);
+    const faltan = fotosFaltantes(point, media).map((u) => USOS_INFORME.find((x) => x.uso === u).titulo);
+    if (faltan.length && !(await confirmDialog(
+      `Falta${faltan.length > 1 ? 'n' : ''} en el informe: ${faltan.join(', ')}.\n\nTómela${faltan.length > 1 ? 's' : ''} ahora o, si ya la tomó con otro botón, elija para qué es en la lista debajo de esa foto.`,
+      { ok: 'Guardar así', cancel: 'Volver al punto' }))) {
+      document.querySelector('.fotos-informe')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     point.panico = panico.checked;
     point.gpsRadio = gpsRadio.checked;
     point.observacion = obs.value.trim();

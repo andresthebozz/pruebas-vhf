@@ -94,6 +94,11 @@ input.pendiente { background: #fff6d6; border-color: var(--amarillo); }
 .thumbs img, .thumbs video { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #000; }
 .thumbs figcaption { font-size: 11px; color: var(--muted); }
 .thumbs button { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.6); color: #fff; border: 0; border-radius: 50%; width: 28px; height: 28px; }
+.thumbs figcaption select { width: 96px; font-size: 11px; padding: 2px; min-height: 0; margin-top: 2px; }
+.fotos-informe { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.fotos-informe h3 { margin: 0 0 4px; }
+.fotos-informe figcaption { font-weight: 600; color: var(--text, inherit); }
+.falta-foto { width: 96px; height: 96px; border-radius: 8px; border: 2px dashed var(--rojo, #d33); color: var(--rojo, #d33); display: flex; align-items: center; justify-content: center; font-weight: 700; }
 .fab-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
   display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));

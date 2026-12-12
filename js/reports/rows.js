@@ -54,11 +54,37 @@ export function pointRow(test, point) {
   };
 }
 
-const USOS = [
-  ['sitio', (m) => m.kind === 'foto'],
-  ['gps', (m) => /_gps_/.test(m.name || '')],
-  ['radio', (m) => /_radio_/.test(m.name || '')],
+/** The three photos each point needs in the report, in report order. */
+export const USOS_INFORME = [
+  { uso: 'sitio', titulo: 'Foto del sitio' },
+  { uso: 'gps', titulo: 'GPS (Garmin)' },
+  { uso: 'radio', titulo: 'Radio (dBm)' },
 ];
+
+/** What a photo is used for: sitio | gps | radio | otra; null for videos and other files. */
+export function usoDe(m) {
+  const name = m.name || '';
+  if (m.kind === 'video' || /\.(mp4|mov|webm|3gp|kml)$/i.test(name)) return null;
+  if (/_gps_/.test(name)) return 'gps';
+  if (/_radio_/.test(name)) return 'radio';
+  if (m.kind === 'foto' && !/_otra_/.test(name)) return 'sitio';
+  return 'otra';
+}
+
+const USOS = USOS_INFORME.map(({ uso }) => [uso, (m) => usoDe(m) === uso]);
+
+const TIPO = { sitio: 'foto', gps: 'gps', radio: 'radio', otra: 'otra' };
+/** New {kind, name} for a photo given another use (name: P<n>_<tipo>_<rest>). */
+export function cambiarUso(m, uso) {
+  const name = String(m.name || '').replace(/^(P[^_]*)_[a-z]+_/, `$1_${TIPO[uso]}_`);
+  return { kind: uso === 'gps' || uso === 'radio' ? 'pantalla' : 'foto', name };
+}
+
+/** Uses ('sitio' | 'gps' | 'radio') still missing for the point, in report order. */
+export function fotosFaltantes(point, media) {
+  const tiene = new Set(reportPhotos([point], media).map((x) => x.uso));
+  return USOS_INFORME.map((u) => u.uso).filter((u) => !tiene.has(u));
+}
 
 /** Photos for the report: per point at most one of each — site, GPS (Garmin) screen, radio (dBm) screen. */
 export function reportPhotos(points, media) {
