@@ -80,6 +80,12 @@ export function cambiarUso(m, uso) {
   return { kind: uso === 'gps' || uso === 'radio' ? 'pantalla' : 'foto', name };
 }
 
+/** Capture time for ordering: the stamp in the name (…_AAAAMMDD-HHMMSS…), else when it was saved. */
+function horaFoto(m) {
+  const t = /_(\d{8}-\d{6})/.exec(m.name || '');
+  return t ? t[1] : String(m.creado || '').padStart(15, '0');
+}
+
 /** Uses ('sitio' | 'gps' | 'radio') still missing for the point, in report order. */
 export function fotosFaltantes(point, media) {
   const tiene = new Set(reportPhotos([point], media).map((x) => x.uso));
@@ -90,7 +96,8 @@ export function fotosFaltantes(point, media) {
 export function reportPhotos(points, media) {
   const out = [];
   for (const p of points) {
-    const mine = media.filter((m) => m.pointId === p.id && (m.mime || 'image/').startsWith('image/'));
+    const mine = media.filter((m) => m.pointId === p.id && (m.mime || 'image/').startsWith('image/'))
+      .sort((a, b) => horaFoto(a).localeCompare(horaFoto(b)));
     for (const [uso, match] of USOS) {
       const m = mine.find(match);
       if (m) out.push({ pointId: p.id, uso, m });
