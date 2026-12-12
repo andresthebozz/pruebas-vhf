@@ -19,6 +19,17 @@ export async function addMedia(point, kind, blob, name) {
   return rec;
 }
 
+/**
+ * SDT stamp for any photo of the point (site, GPS screen, radio screen): logo, date and time,
+ * coordinates, altitude, test place, point and the place name when there is a location.
+ */
+export async function marcarFoto(test, point, blob, { fecha = new Date(), geocode = reverseGeocode, stamp = stampSDT, logo } = {}) {
+  const loc = point.phone || point.garmin || null;
+  const sitio = loc ? await geocode(loc.lat, loc.lon).catch(() => null) : null;
+  const punto = `Punto ${point.numero}${point.nombre ? ' ' + point.nombre : ''}`;
+  return stamp(blob, sdtLines({ fecha, loc, lugar: test.lugar, extra: [punto, sitio] }), { logo: logo === undefined ? await loadLogo() : logo });
+}
+
 /** Removes a media record from the point. */
 export async function quitarMedia(point, id) {
   await del('media', id);
@@ -102,10 +113,7 @@ export function attach({ test, point, mediaBox }) {
     if (!file) return;
     const loc = point.phone || point.garmin;
     const fecha = new Date();
-    let blob = await resizeImage(file, 1600, 0.85);
-    const sitio = loc ? await reverseGeocode(loc.lat, loc.lon) : null;
-    const punto = `Punto ${point.numero}${point.nombre ? ' ' + point.nombre : ''}`;
-    blob = await stampSDT(blob, sdtLines({ fecha, loc, lugar: test.lugar, extra: [punto, sitio] }), { logo: await loadLogo() });
+    const blob = await marcarFoto(test, point, await resizeImage(file, 1600, 0.85), { fecha });
     if (!loc) toast('Foto guardada sin coordenadas (aún no hay ubicación).');
     const nombre = mediaName(point, 'foto', fecha, loc, 'image/jpeg');
     guardarEnGaleria(blob, nombre);

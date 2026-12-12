@@ -5,7 +5,8 @@ import { h, toast } from './components.js';
 import { capturePhoto, resizeImage, mediaName } from '../camera.js';
 import { readScreen, extractDbm, extractGarmin } from '../ocr.js';
 import { formatDMS } from '../coords.js';
-import { addMedia, quitarMedia } from './pointMedia.js';
+import { addMedia, quitarMedia, marcarFoto } from './pointMedia.js';
+import { guardarEnGaleria } from '../galeria.js';
 
 const kept = new Map(); // field → media id of the photo used for it
 
@@ -22,10 +23,15 @@ async function shoot(label, extract) {
   return { blob, value: null };
 }
 
-async function keep(point, field, blob, tipo) {
+/** Saves the screen photo (already read) with the SDT stamp, also in the phone's gallery. */
+async function keep(test, point, field, blob, tipo) {
   const prev = kept.get(field);
   if (prev && point.media.includes(prev)) await quitarMedia(point, prev);
-  const rec = await addMedia(point, 'pantalla', blob, mediaName(point, tipo, new Date(), point.phone || point.garmin, 'image/jpeg'));
+  const fecha = new Date();
+  const marcada = await marcarFoto(test, point, blob, { fecha }).catch(() => blob);
+  const nombre = mediaName(point, tipo, fecha, point.phone || point.garmin, 'image/jpeg');
+  guardarEnGaleria(marcada, nombre);
+  const rec = await addMedia(point, 'pantalla', marcada, nombre);
   kept.set(field, rec.id);
 }
 
@@ -35,7 +41,7 @@ function confirmButton(inputs, done) {
   return btn;
 }
 
-export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending }) {
+export function attach({ el, test, point, gLat, gLon, gAlt, readGarmin, markPending }) {
   el.querySelectorAll('[data-ocr-dbm]').forEach((slot) => {
     const i = Number(slot.dataset.ocrDbm);
     const input = el.querySelector(`input[data-meas="${i}"]`);
@@ -46,7 +52,7 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           const r = await shoot('el nivel de señal', extractDbm);
           if (!r) return;
           const v = r.value;
-          await keep(point, `dbm${i}`, r.blob, 'radio');
+          await keep(test, point, `dbm${i}`, r.blob, 'radio');
           if (v === null) return toast('No se pudo leer el dBm. La foto quedó guardada para el informe; escriba el valor a mano.', 'rojo');
           markPending(input, String(Math.abs(v)));
           toast('Leído de la foto — confirme el valor (toque el campo y Enter, o corríjalo)');
@@ -67,7 +73,7 @@ export function attach({ el, point, gLat, gLon, gAlt, readGarmin, markPending })
           const r = await shoot('la pantalla del Garmin', (t) => extractGarmin(t, point.phone));
           if (!r) return;
           const g = r.value;
-          await keep(point, 'garmin', r.blob, 'gps');
+          await keep(test, point, 'garmin', r.blob, 'gps');
           if (!g) {
             box.replaceChildren(h('div.banner.amarillo', {}, 'No se pudieron leer las coordenadas. La foto quedó guardada para el informe: escríbalas a mano (ej.: 2 25 30.8).'));
             return;
