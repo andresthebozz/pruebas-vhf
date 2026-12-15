@@ -1,5 +1,6 @@
 // Static map image (PNG) of the route and colored points for Excel and PDF.
 // Uses OpenStreetMap tiles when online; a plain grid background otherwise.
+import { splitTrack } from '../coords.js';
 import { pointQuality, qualityColor, COLORS } from '../quality.js';
 import { reportLocation } from './rows.js';
 
@@ -76,12 +77,17 @@ export async function renderRouteImage(test, points, track, { width = 1600, heig
   }
 
   if (track.length > 1) {
+    const { tramos, saltos } = splitTrack(track);
+    const trazo = (fixes) => { ctx.beginPath(); fixes.forEach((f, i) => { const [x, y] = toPx(f.lat, f.lon); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke(); };
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = '#8a9099';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([14, 12]);
+    saltos.forEach(trazo);
+    ctx.setLineDash([]);
     ctx.strokeStyle = '#1a8ad2';
     ctx.lineWidth = 6;
-    ctx.lineJoin = ctx.lineCap = 'round';
-    ctx.beginPath();
-    track.forEach((f, i) => { const [x, y] = toPx(f.lat, f.lon); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-    ctx.stroke();
+    tramos.filter((t) => t.length > 1).forEach(trazo);
   }
 
   const r = Math.max(16, Math.round(width / 70));

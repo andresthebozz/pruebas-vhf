@@ -1,13 +1,13 @@
 // Route recording for the whole app: keeps running while the user fills a point,
 // takes photos or opens other screens. Only Pause, Finalizar or closing the app stop it.
 import { startTrack, startNativeTrack, nativeCap, keepAwake } from './gps.js';
+import { isBreak } from './coords.js';
 
 const KEY = 'rutaActiva';
-const GAP_MS = 60000;
 
 export function createRecorder({ startTrack: st = startTrack, keepAwake: ka = keepAwake, save, storage = globalThis.localStorage }) {
   let cur = null; // {testId, stop, release}
-  let lastT = null;
+  let last = null;
   const fixL = new Set(), gapL = new Set(), errL = new Set();
   const sub = (set) => (cb) => { set.add(cb); return () => set.delete(cb); };
   const store = {
@@ -20,10 +20,11 @@ export function createRecorder({ startTrack: st = startTrack, keepAwake: ka = ke
     start(testId) {
       if (cur?.testId === testId) return;
       this.stop();
-      lastT = null;
+      last = null;
       const stop = st(async (fix) => {
-        if (lastT !== null && fix.t - lastT > GAP_MS) gapL.forEach((cb) => cb(Math.round((fix.t - lastT) / 60000)));
-        lastT = fix.t;
+        // Only a real hole in the route: the phone moved while no fixes arrived (not a stop).
+        if (last && isBreak(last, fix)) gapL.forEach((cb) => cb(Math.round((fix.t - last.t) / 60000)));
+        last = fix;
         await save(testId, fix);
         fixL.forEach((cb) => cb(fix));
       }, { onError: (msg) => errL.forEach((cb) => cb(msg)) });

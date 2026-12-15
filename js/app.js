@@ -48,7 +48,7 @@ onSyncChange((st) => {
 
 // Route recording survives screen changes; resume it if the app was closed mid-route.
 const { recorder } = await import('./tracker.js');
-recorder.onGap((min) => toast(`La ruta no se grabó durante ${min} min (pantalla apagada o app cerrada). Deje la app abierta en pantalla mientras recorre.`, 'rojo'));
+recorder.onGap((min) => toast(`La ruta no se grabó durante ${min} min: el celular detuvo el GPS. En Ajustes del celular deje la ubicación de la app en «Permitir siempre» y la batería «Sin restricciones», y no cierre la app durante el recorrido.`, 'rojo'));
 {
   const pid = recorder.pendiente();
   const t = pid && (await all('tests')).find((x) => x.id === pid);

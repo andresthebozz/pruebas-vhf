@@ -63,15 +63,67 @@ export function formatDMS(dec, axis) {
   return `${d}°${m}'${s.toFixed(2)}" ${hemi}`;
 }
 
-/** Route length in km; skips fixes worse than maxAcc meters (GPS jumps). */
-export function routeKm(track, maxAcc = 50) {
-  let m = 0, prev = null;
+const SALTO_M = 300;          // a jump shorter than this is never a gap (stops, GPS noise)
+const SALTO_MS = 2 * 60000;   // no fixes for this long while moving = GPS stopped
+
+/** True when the GPS stopped between fixes a and b (they must not be joined on the map). */
+export function isBreak(a, b) {
+  const m = distanceMeters(a, b);
+  if (m <= SALTO_M) return false;
+  if (!Number.isFinite(a.t) || !Number.isFinite(b.t)) return false;
+  return b.t - a.t > SALTO_MS;
+}
+
+/**
+ * Splits the recorded route where the GPS stopped. Skips fixes worse than maxAcc meters.
+ * Returns {tramos: [[fix…]], saltos: [[lastFixBefore, firstFixAfter]]}.
+ */
+export function splitTrack(track, maxAcc = 50) {
+  const tramos = [], saltos = [];
+  let cur = null, prev = null;
   for (const f of track) {
     if (Number.isFinite(f.acc) && f.acc > maxAcc) continue;
-    if (prev) m += distanceMeters(prev, f);
+    if (!prev || isBreak(prev, f)) {
+      if (prev) saltos.push([prev, f]);
+      cur = [];
+      tramos.push(cur);
+    }
+    cur.push(f);
     prev = f;
   }
+  return { tramos, saltos };
+}
+
+/** Route length in km; skips imprecise fixes and the stretches where the GPS stopped. */
+export function routeKm(track, maxAcc = 50) {
+  let m = 0;
+  for (const tramo of splitTrack(track, maxAcc).tramos) {
+    for (let i = 1; i < tramo.length; i++) m += distanceMeters(tramo[i - 1], tramo[i]);
+  }
   return m / 1000;
+}
+
+/** The route the report shows: fixes between test.rutaDesde and test.rutaHasta (ms), when set. */
+export function trimTrack(track, test) {
+  const desde = Number.isFinite(test?.rutaDesde) ? test.rutaDesde : -Infinity;
+  const hasta = Number.isFinite(test?.rutaHasta) ? test.rutaHasta : Infinity;
+  return track.filter((f) => !Number.isFinite(f.t) || (f.t >= desde && f.t <= hasta));
+}
+
+/** {desde, hasta}: margin before the first point and after the last one; null without points. */
+export function trimBounds(points, margenMs = 10 * 60000) {
+  const horas = points.map((p) => Date.parse(p.hora)).filter(Number.isFinite);
+  if (!horas.length) return null;
+  return { desde: Math.min(...horas) - margenMs, hasta: Math.max(...horas) + margenMs };
+}
+
+/** True when the phone is far (> km) from every point and no point was added for a while. */
+export function lejosDeLaPrueba(fix, points, ahora = Date.now(), { km = 3, minutos = 20 } = {}) {
+  const locs = points.map((p) => p.garmin || p.phone).filter(Boolean);
+  if (!locs.length) return false;
+  const ultima = Math.max(...points.map((p) => Date.parse(p.hora)).filter(Number.isFinite));
+  if (ahora - ultima < minutos * 60000) return false;
+  return locs.every((l) => distanceMeters(l, fix) > km * 1000);
 }
 
 /** Great-circle distance in meters (haversine). */

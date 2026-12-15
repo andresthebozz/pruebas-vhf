@@ -1,4 +1,5 @@
 // Gathers everything a report needs, from this phone or from Google Drive.
+import { trimTrack } from '../coords.js';
 import { get, byTest } from '../db.js';
 import { api } from '../sync.js';
 import { renderRouteImage } from './routeImage.js';
@@ -56,6 +57,7 @@ export async function loadReportData(testId, source, { onProgress } = {}) {
       return `punto ${p ? p.numero : '?'} (${USOS_INFORME.find((u) => u.uso === uso).titulo})`;
     });
   }
+  track = trimTrack(track, test);
   onProgress?.('Dibujando el mapa…');
   const routeImage = await renderRouteImage(test, points, track);
   return { test, points, track, photos, mediaLinks, routeImage, folderUrl, faltan };

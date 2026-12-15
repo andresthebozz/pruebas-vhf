@@ -3,6 +3,7 @@
 import { pointQuality, repeaterQuality, qualityColor } from '../quality.js';
 import { measurementLabels } from '../model.js';
 import { pointRow, reportLocation, kmText } from './rows.js';
+import { splitTrack } from '../coords.js';
 
 // KML colors are aabbggrr.
 const KML_COLORS = { verde: 'ff3e8e1e', amarillo: 'ff00abf9', rojo: 'ff2530d9' };
@@ -54,12 +55,20 @@ export function buildKML(test, points, track, mediaLinks = {}) {
   const located = points.filter((p) => reportLocation(p)).sort((a, b) => a.numero - b.numero);
   const styles = Object.entries(KML_COLORS).map(([id, c]) =>
     `<Style id="${id}"><IconStyle><color>${c}</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle><LabelStyle><scale>0.8</scale></LabelStyle></Style>`).join('');
-  const lineStyle = '<Style id="ruta"><LineStyle><color>ffd28a1a</color><width>4</width></LineStyle></Style>';
-  const coords = track.map((f) => `${f.lon},${f.lat},${Number.isFinite(f.alt) ? Math.round(f.alt) : 0}`).join(' ');
+  const lineStyle = '<Style id="ruta"><LineStyle><color>ffd28a1a</color><width>4</width></LineStyle></Style>' +
+    '<Style id="sinGps"><LineStyle><color>b4808080</color><width>2</width></LineStyle></Style>';
+  const coord = (f) => `${f.lon},${f.lat},${Number.isFinite(f.alt) ? Math.round(f.alt) : 0}`;
+  const line = (fixes) => `<LineString><tessellate>1</tessellate><coordinates>${fixes.map(coord).join(' ')}</coordinates></LineString>`;
+  const geom = (lines) => (lines.length === 1 ? lines[0] : `<MultiGeometry>${lines.join('')}</MultiGeometry>`);
+  const { tramos, saltos } = splitTrack(track);
+  const lineas = tramos.filter((t) => t.length > 1).map(line);
   const folders = [
-    `<Folder><name>Ruta</name><Placemark><name>Recorrido (${kmText(track)})</name><styleUrl>#ruta</styleUrl><LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString></Placemark></Folder>`,
+    `<Folder><name>Ruta</name>${lineas.length ? `<Placemark><name>Recorrido (${kmText(track)})</name><styleUrl>#ruta</styleUrl>${geom(lineas)}</Placemark>` : ''}</Folder>`,
     `<Folder><name>General</name>${located.map((p) => placemark(test, p, qualityColor(pointQuality(p)), mediaLinks)).join('')}</Folder>`,
   ];
+  if (saltos.length) {
+    folders.push(`<Folder><name>Tramos sin GPS</name><Placemark><name>Sin GPS (no se suma al recorrido)</name><styleUrl>#sinGps</styleUrl>${geom(saltos.map(line))}</Placemark></Folder>`);
+  }
   if (test.tipo !== 'ruta') {
     test.repetidores.forEach((r, i) => {
       folders.push(`<Folder><name>${xmlEscape(r.nombre)}</name><visibility>0</visibility>${located.map((p) => placemark(test, p, qualityColor(repeaterQuality(p, i)), mediaLinks)).join('')}</Folder>`);
