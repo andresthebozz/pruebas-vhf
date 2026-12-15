@@ -103,15 +103,20 @@ export function routeKm(track, maxAcc = 50) {
   return m / 1000;
 }
 
-/** The route the report shows: fixes between test.rutaDesde and test.rutaHasta (ms), when set. */
-export function trimTrack(track, test) {
-  const desde = Number.isFinite(test?.rutaDesde) ? test.rutaDesde : -Infinity;
-  const hasta = Number.isFinite(test?.rutaHasta) ? test.rutaHasta : Infinity;
+/**
+ * The route the report shows: from the first point to the last one. test.rutaDesde / rutaHasta (ms)
+ * override it; null means "keep everything on that side" (the user unticked the trim).
+ */
+export function trimTrack(track, test, points = []) {
+  const auto = trimBounds(points);
+  const lim = (v, def) => (v === null ? null : Number.isFinite(v) ? v : def ?? null);
+  const desde = lim(test?.rutaDesde, auto?.desde) ?? -Infinity;
+  const hasta = lim(test?.rutaHasta, auto?.hasta) ?? Infinity;
   return track.filter((f) => !Number.isFinite(f.t) || (f.t >= desde && f.t <= hasta));
 }
 
-/** {desde, hasta}: margin before the first point and after the last one; null without points. */
-export function trimBounds(points, margenMs = 10 * 60000) {
+/** {desde, hasta}: from the first point's time to the last one's (plus margin); null without points. */
+export function trimBounds(points, margenMs = 0) {
   const horas = points.map((p) => Date.parse(p.hora)).filter(Number.isFinite);
   if (!horas.length) return null;
   return { desde: Math.min(...horas) - margenMs, hasta: Math.max(...horas) + margenMs };

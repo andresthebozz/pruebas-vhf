@@ -16,7 +16,7 @@ export async function queueKML(test) {
   const track = (await byTest('track', test.id)).sort((a, b) => a.t - b.t);
   const media = await byTest('media', test.id);
   const links = Object.fromEntries(media.filter((m) => m.url).map((m) => [m.id, m.url]));
-  const blob = new Blob([buildKML(test, points, trimTrack(track, test), links)], { type: 'application/vnd.google-earth.kml+xml' });
+  const blob = new Blob([buildKML(test, points, trimTrack(track, test, points), links)], { type: 'application/vnd.google-earth.kml+xml' });
   const id = `kml-${test.id}`;
   const prev = await get('media', id);
   if (prev?.uploaded) return; // keep the first KML in Drive; reports screen regenerates fresh ones
@@ -61,7 +61,7 @@ export async function mount(el, { id }) {
   const obs = h('textarea', { rows: 8 }, test.observaciones || DEFAULT_OBSERVACIONES);
   const estado = h('div.muted', {});
 
-  // Trim the route to the test area: drop the drive there and back (reversible, the fixes are kept).
+  // The report's route runs from the first point to the last one (reversible, the fixes are kept).
   const track = (await byTest('track', id)).sort((a, b) => a.t - b.t);
   const b = trimBounds(points);
   const km = (desde, hasta) => routeKm(trimTrack(track, { rutaDesde: desde, rutaHasta: hasta }));
@@ -72,9 +72,9 @@ export async function mount(el, { id }) {
   const despues = h('input', { type: 'checkbox', checked: test.rutaHasta !== null });
   const recorte = b && track.length > 1 ? h('section.card', {},
     h('h2', {}, 'Recorrido del informe'),
-    h('p.muted', {}, `Grabado: ${kmTxt(total)}. Puede dejar fuera el viaje hasta el sitio y el regreso; lo grabado no se borra.`),
-    h('label.check', {}, antes, ` Quitar lo grabado antes de las ${hhmm(b.desde)} (10 min antes del primer punto)`),
-    h('label.check', {}, despues, ` Quitar lo grabado después de las ${hhmm(b.hasta)} (10 min después del último punto)`),
+    h('p.muted', {}, `Grabado: ${kmTxt(total)}. El informe muestra la ruta del primer al último punto. Desmarque si quiere incluir el viaje de ida o el regreso; lo grabado no se borra.`),
+    h('label.check', {}, antes, ` Empezar la ruta en el primer punto (${hhmm(b.desde)})`),
+    h('label.check', {}, despues, ` Terminar la ruta en el último punto (${hhmm(b.hasta)})`),
     h('p.muted', { id: 'km-informe' })) : null;
   const pintarKm = () => {
     const el = recorte?.querySelector('#km-informe');

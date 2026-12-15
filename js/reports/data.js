@@ -57,7 +57,7 @@ export async function loadReportData(testId, source, { onProgress } = {}) {
       return `punto ${p ? p.numero : '?'} (${USOS_INFORME.find((u) => u.uso === uso).titulo})`;
     });
   }
-  track = trimTrack(track, test);
+  track = trimTrack(track, test, points);
   onProgress?.('Dibujando el mapa…');
   const routeImage = await renderRouteImage(test, points, track);
   return { test, points, track, photos, mediaLinks, routeImage, folderUrl, faltan };
