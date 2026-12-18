@@ -34,6 +34,10 @@ var HEADERS = {
   Ruta: ['Prueba ID', 'Seq', 'Hora', 'Lat', 'Lon', 'Alt', 'Precisión'],
   Archivos: ['Media ID', 'Prueba ID', 'Punto ID', 'Tipo', 'Nombre', 'Drive ID', 'Enlace', 'Fecha'],
   Visitas: ['ID', 'Fecha', 'Sitio', 'Nota', 'Carpeta', 'Actualizado', 'Datos (JSON)'],
+  // Mantenimiento de radios: una revisión (visita) con varios radios.
+  Revisiones: ['ID', 'Fecha', 'Cliente', 'Sitio', 'Técnico', 'Radios', 'Carpeta', 'Actualizado', 'Datos (JSON)'],
+  Radios: ['ID', 'Revisión ID', 'N.º', 'Usuario', 'ID radio', 'Firmware', 'Codeplug', 'Fecha SW', 'Hora SW', 'Primer uso', 'Vida útil',
+    'Modelo', 'S/N', 'Activo fijo', 'Parte batería', 'S/N batería', 'Plantilla', 'Actualizado', 'Datos (JSON)'],
   // SHEKINAAP: cada registro guarda columnas legibles y al final 'Datos (JSON)' (lo que lee la app).
   Usuarios: ['ID', 'Nombre', 'Correo', 'Roles', 'Salario', 'Activo', 'Código', 'Actualizado', 'Datos (JSON)'],
   Parametros: ['ID', 'Nombre', 'Valor', 'Activo', 'Actualizado', 'Datos (JSON)'],
@@ -145,6 +149,10 @@ function dispatch_(b, user) {
     case 'getTests': return getTests_();
     case 'getTest': return getTest_(b.id);
     case 'getMedia': return getMedia_(b.driveId);
+    case 'upsertRevision': return upsertRevision_(b.revision);
+    case 'upsertRadio': return upsertRadio_(b.radio);
+    case 'getRevisiones': return getRevisiones_();
+    case 'getRevision': return getRevision_(b.id);
     default: throw new Error('Acción desconocida: ' + b.action);
   }
 }
@@ -576,6 +584,11 @@ function startUpload_(b) {
   var folder;
   if (b.owner) {
     folder = ownerFolder_(auth_(b), b.owner);
+  } else if (b.revisionId) {
+    var revision = findRevision_(b.revisionId);
+    if (!revision) throw new Error('La revisión aún no está en el servidor');
+    folder = radioFolder_(revision, b.radioNumero);
+    if (b.kind === 'plantilla') folder = child_(folder, 'Plantilla');
   } else if (b.visitaId) {
     var visita = findVisita_(b.visitaId);
     if (!visita) throw new Error('La visita aún no está en el servidor');
@@ -610,8 +623,14 @@ function finishUpload_(b) {
     var file = DriveApp.getFileById(b.driveId);
     if (prop_('COMPARTIR_ENLACE') === 'true') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     var url = fileUrl_(b.driveId);
-    var owner = b.owner ? b.owner.tabla + ':' + b.owner.id : b.visitaId ? 'V:' + b.visitaId : b.testId;
-    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, owner, b.pointId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
+    var owner = b.owner ? b.owner.tabla + ':' + b.owner.id : b.visitaId ? 'V:' + b.visitaId : b.revisionId ? 'RV:' + b.revisionId : b.testId;
+    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, owner, b.pointId || b.radioId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
+    if (b.radioId && b.kind === 'plantilla') {
+      var rr = rows_('Radios');
+      for (var k = 0; k < rr.length; k++) {
+        if (String(rr[k][0]) === String(b.radioId)) { sheet_('Radios').getRange(k + 2, HEADERS.Radios.indexOf('Plantilla') + 1).setValue(url); break; }
+      }
+    }
     if (b.pointId) {
       // Refresh the point's photo links.
       var sh = sheet_('Puntos');
@@ -656,4 +675,82 @@ function getMedia_(driveId) {
   if (!/^image\//.test(blob.getContentType())) throw new Error('Solo se descargan fotos');
   if (file.getSize() > 5 * 1024 * 1024) throw new Error('Foto demasiado grande');
   return { ok: true, mime: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// ---------- SHEKINAAP: Mantenimiento de radios ----------
+
+function findRevision_(id) {
+  var r = rows_('Revisiones');
+  for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return JSON.parse(r[i][HEADERS.Revisiones.length - 1]);
+  return null;
+}
+
+/** SHEKINAAP/SDT/Mantenimiento de radios/<fecha> <cliente> - <sitio> */
+function revisionFolder_(v) {
+  var props = PropertiesService.getScriptProperties();
+  var key = 'FOLDER_RV_' + v.id;
+  var id = props.getProperty(key);
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recreate */ } }
+  var base = child_(child_(shkRoot_(), 'SDT'), 'Mantenimiento de radios');
+  var f = child_(base, v.fecha + ' ' + (v.cliente || 'Sin cliente') + ' - ' + (v.sitio || 'Sin sitio'));
+  props.setProperty(key, f.getId());
+  return f;
+}
+
+function radioFolder_(v, numero) {
+  var n = Number(numero) || 0;
+  return child_(revisionFolder_(v), 'Radio ' + (n < 10 ? '0' + n : String(n)));
+}
+
+function upsertRevision_(v) {
+  return withLock_(function () {
+    var folder = revisionFolder_(v);
+    var n = rows_('Radios').filter(function (r) { return String(r[1]) === String(v.id); }).length;
+    upsertRow_(sheet_('Revisiones'), v.id, [v.id, v.fecha || '', v.cliente || '', v.sitio || '', v.tecnico || '', n, folder.getUrl(), new Date(), JSON.stringify(v)]);
+    return { ok: true };
+  });
+}
+
+function upsertRadio_(r) {
+  return withLock_(function () {
+    var d = r.datos || {};
+    var prev = rows_('Radios').filter(function (x) { return String(x[0]) === String(r.id); })[0];
+    var plantilla = prev ? prev[HEADERS.Radios.indexOf('Plantilla')] : '';
+    if (!plantilla) { // template uploaded before the radio was saved
+      var a = rows_('Archivos').filter(function (x) { return String(x[2]) === String(r.id) && x[3] === 'plantilla'; }).pop();
+      if (a) plantilla = a[6];
+    }
+    upsertRow_(sheet_('Radios'), r.id, [r.id, r.revisionId, r.numero, d.usuario || '', d.idRadio || '', d.firmware || '', d.codeplug || '',
+      d.fechaSW || '', d.horaSW || '', d.primerUso || '', d.vidaUtil || '', d.modelo || '', d.serie || '', d.activoFijo || '',
+      d.parteBateria || '', d.serieBateria || '', plantilla || '', new Date(), JSON.stringify(r)]);
+    // Keep the radio count of the visit up to date.
+    var rv = rows_('Revisiones');
+    for (var i = 0; i < rv.length; i++) {
+      if (String(rv[i][0]) === String(r.revisionId)) {
+        var n = rows_('Radios').filter(function (x) { return String(x[1]) === String(r.revisionId); }).length;
+        sheet_('Revisiones').getRange(i + 2, HEADERS.Revisiones.indexOf('Radios') + 1).setValue(n);
+        break;
+      }
+    }
+    return { ok: true };
+  });
+}
+
+function getRevisiones_() {
+  var list = rows_('Revisiones').map(function (r) {
+    var v = JSON.parse(r[HEADERS.Revisiones.length - 1]);
+    return { id: v.id, fecha: v.fecha, cliente: v.cliente, sitio: v.sitio, tecnico: v.tecnico, radios: r[5], carpeta: r[6] };
+  });
+  list.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+  return { ok: true, revisiones: list };
+}
+
+function getRevision_(id) {
+  var revision = findRevision_(id);
+  if (!revision) throw new Error('Revisión no encontrada');
+  var radios = rows_('Radios').filter(function (r) { return String(r[1]) === String(id); })
+    .map(function (r) { return JSON.parse(r[HEADERS.Radios.length - 1]); });
+  var archivos = rows_('Archivos').filter(function (r) { return String(r[1]) === 'RV:' + id; })
+    .map(function (r) { return { mediaId: r[0], radioId: r[2], kind: r[3], name: r[4], driveId: r[5], url: r[6] }; });
+  return { ok: true, revision: revision, radios: radios, archivos: archivos, folderUrl: revisionFolder_(revision).getUrl() };
 }
