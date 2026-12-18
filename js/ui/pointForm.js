@@ -8,6 +8,7 @@ import { parseDMS, formatDMS, compareFixes, puntoConMismasCoords } from '../coor
 import { getFix, accuracyWarning } from '../gps.js';
 import { savePoint } from '../store.js';
 import { thresholds } from '../settings.js';
+import { setLeaveGuard, guardiaFormulario } from './guard.js';
 
 const LEVEL_TEXT = { ok: 'Coinciden', amarillo: 'Diferencia de', rojo: 'Diferencia de' };
 
