@@ -16,7 +16,7 @@ export function leerMiId(texto) {
 export function leerVersiones(texto) {
   const t = limpio(texto);
   const fw = t.match(/R\s?(\d{2})\.?\s?(\d{2})\.?\s?(\d{2})\.?\s?(\d{4})/);
-  const cp = t.match(/(?:Versi[oó]n\s*)?CP\b[^0-9\n]{0,15}(\d{2})\.?(\d{2})\.?(\d{2})\b/i);
+  const cp = t.match(/(?:Versi[oó]n\s*)?CP\b[^0-9]{0,25}(\d{2})\.?(\d{2})\.?(\d{2})\b/i);
   return quitarVacios({ firmware: fw && `R${fw[1]}.${fw[2]}.${fw[3]}.${fw[4]}`, codeplug: cp && `${cp[1]}.${cp[2]}.${cp[3]}` });
 }
 
