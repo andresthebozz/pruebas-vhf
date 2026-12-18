@@ -43,8 +43,38 @@ export async function leerFoto(uso, blob, opts = {}) {
   };
   let datos = await intento(blob);
   if (Object.keys(datos).length < 2) {
-    const girado = await intento(await rotar(blob, 90));
-    if (Object.keys(girado).length > Object.keys(datos).length) datos = girado;
+    try {
+      const girado = await intento(await rotar(blob, 90));
+      if (Object.keys(girado).length > Object.keys(datos).length) datos = girado;
+    } catch { /* keep the first reading */ }
+  }
+  // The battery's S/N is small print: if it is missing, zoom into the label piece by piece.
+  if (uso === 'bateria' && !datos.serieBateria) {
+    try {
+      for (const pieza of await piezas(blob)) {
+        const c = await codigos(pieza, Detector);
+        let d;
+        try { d = leer((await readScreen(pieza, 2000)).text, [...cods, ...c]); } catch { d = leer('', [...cods, ...c]); }
+        for (const [k, v] of Object.entries(d)) if (!datos[k]) datos[k] = v;
+        if (datos.serieBateria) break;
+      }
+    } catch { /* keep what was read */ }
   }
   return datos;
+}
+
+/** Overlapping pieces of the photo (half its size each, zoomed ×2), lower half first: that is where the label's S/N usually is. */
+export async function piezas(blob) {
+  const b = await createImageBitmap(blob);
+  const w = b.width / 2, h = b.height / 2;
+  const orden = [[0, 2], [1, 2], [2, 2], [0, 1], [1, 1], [2, 1], [0, 0], [1, 0], [2, 0]];
+  const out = [];
+  for (const [i, j] of orden) {
+    const c = document.createElement('canvas');
+    const z = Math.min(2, 2000 / Math.max(w, h)) || 1;
+    c.width = Math.round(w * z); c.height = Math.round(h * z);
+    c.getContext('2d').drawImage(b, (i * w) / 2, (j * h) / 2, w, h, 0, 0, c.width, c.height);
+    out.push(await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)));
+  }
+  return out;
 }

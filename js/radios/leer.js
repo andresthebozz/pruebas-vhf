@@ -57,8 +57,14 @@ export function leerTrasera(texto, codigos = []) {
 export function leerEtiquetaBateria(texto, codigos = []) {
   const t = limpio(texto);
   const cods = (codigos || []).map(String);
-  const parte = cods.find((c) => /^PMNN\w+$/i.test(c)) || t.match(/\b(PMNN\w{4,6})\b/i)?.[1];
-  const serie = cods.find((c) => /^[0-9A-F]{12}$/i.test(c)) || t.match(/\b([0-9A-F]{12})\b/)?.[1];
+  // Motorola part numbers are PMNN + 4 digits + letter(s); OCR mixes up 4/A, 8/B, 0/O, 1/I, 5/S in the digits.
+  const DIG = { A: '4', B: '8', O: '0', D: '0', Q: '0', I: '1', L: '1', S: '5', Z: '2', G: '6' };
+  const parteTxt = t.match(/\bPMNN(\w{4})([A-Z]{1,2})\b/i);
+  const parte = cods.find((c) => /^PMNN\w+$/i.test(c))
+    || (parteTxt && `PMNN${parteTxt[1].toUpperCase().replace(/[ABODQILSZG]/g, (ch) => DIG[ch])}${parteTxt[2].toUpperCase()}`);
+  // After the "SN:" label (OCR often reads it "8N" or "5N", and 0 as O) or any 12-character hex code.
+  const trasSN = t.match(/\b[S58]\s?\/?\s?N\s*[:.]?\s*([0-9A-FO]{12})\b/i)?.[1]?.toUpperCase().replace(/O/g, '0');
+  const serie = cods.find((c) => /^[0-9A-F]{12}$/i.test(c)) || (trasSN && /^[0-9A-F]{12}$/.test(trasSN) ? trasSN : null) || t.match(/\b([0-9A-F]{12})\b/)?.[1];
   return quitarVacios({ parteBateria: parte, serieBateria: serie, serieRadioQR: qrCliente(cods)?.serie });
 }
 

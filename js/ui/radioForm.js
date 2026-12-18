@@ -82,14 +82,15 @@ export async function mount(el, { id, rid }) {
       caja.replaceChildren(miniatura(rec));
       procesarPendientes();
       if (!f.campos.length) return;
-      estado.textContent = 'Leyendo los datos de la foto…';
+      estado.textContent = f.uso === 'bateria' ? 'Leyendo la etiqueta (puede tardar unos segundos)…' : 'Leyendo los datos de la foto…';
       confirmar.disabled = true;
       try {
         const { leerFoto } = await import('../radios/leerFoto.js');
         const datos = await leerFoto(f.uso, file);
         const n = aplicarLectura(datos, { inputs, radio, desconfirmar, caja: tarjetaEl });
         leerCampos(); pintarAviso(); await guardarBorrador();
-        estado.textContent = n ? 'Revise los datos en amarillo y toque “✓ Datos correctos”.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
+        if (f.uso === 'bateria' && inputs.serieBateria && !inputs.serieBateria.value.trim()) estado.textContent = 'No se pudo leer el S/N: tome otra foto más cerca de la etiqueta (que se vea nítido el cuadrito del código) o escríbalo.';
+        else estado.textContent = n ? 'Revise los datos en amarillo y toque “✓ Datos correctos”.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
       } catch {
         estado.textContent = 'No se pudo leer: escríbalos.';
       } finally {
