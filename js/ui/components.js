@@ -68,6 +68,21 @@ export function confirmDialog(msg, { ok = 'Sí', cancel = 'Cancelar' } = {}) {
   });
 }
 
+/**
+ * Values read from a photo still in yellow: asks once "¿Están bien?" and, if yes, confirms them all.
+ * Returns true to go on saving (nothing pending, or the user said yes); false to go back and check them.
+ */
+export async function confirmarPendientes(el) {
+  const pend = [...el.querySelectorAll('input.pendiente')];
+  if (!pend.length) return true;
+  const nombres = [...new Set(pend.map((i) => i.closest('label')?.querySelector('span')?.textContent?.replace(/\s*\*$/, '').trim()).filter(Boolean))];
+  const ok = await confirmDialog(`Estos datos se leyeron de la foto:\n${nombres.length ? nombres.join(', ') : `${pend.length} campo(s)`}\n\n¿Están bien, igual que en la foto?`, { ok: 'Sí, están bien', cancel: 'Revisar' });
+  if (!ok) { pend[0].scrollIntoView?.({ behavior: 'smooth', block: 'center' }); return false; }
+  pend.forEach((i) => i.classList.remove('pendiente'));
+  el.querySelectorAll('button.confirmar').forEach((b) => b.remove());
+  return true;
+}
+
 export function dot(color) {
   return h('span.dot', { style: { background: `var(--${color})` } });
 }

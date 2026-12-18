@@ -1,6 +1,6 @@
 // Punto: identificación, GPS celular vs. Garmin, dBm y calidad por repetidor,
 // pánico / GPS del radio, observación y evidencias (fotos, videos).
-import { h, fill, field, toast, setTitle, qualityPicker, confirmDialog } from './components.js';
+import { h, fill, field, toast, setTitle, qualityPicker, confirmDialog, confirmarPendientes } from './components.js';
 import { fotosFaltantes, USOS_INFORME } from '../reports/rows.js';
 import { get, getSetting, setSetting, byTest } from '../db.js';
 import { newPoint, normalizeDbm, nextPointNumber, measurementLabels } from '../model.js';
@@ -167,7 +167,7 @@ export async function mount(el, { id, pid }) {
       return;
     }
     if (dbmErrors.some((e) => !e.hidden)) return toast('Revise los valores de dBm', 'rojo');
-    if (el.querySelector('input.pendiente')) return toast('Confirme los valores leídos de la foto (resaltados en amarillo)', 'rojo');
+    if (!(await confirmarPendientes(el))) return;
     const media = (await Promise.all(point.media.map((m) => get('media', m)))).filter(Boolean);
     const faltan = fotosFaltantes(point, media).map((u) => USOS_INFORME.find((x) => x.uso === u).titulo);
     if (faltan.length && !(await confirmDialog(

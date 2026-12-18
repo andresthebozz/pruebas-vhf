@@ -2,7 +2,7 @@
 // confirmation of the data, and the cloned template (can be uploaded later, also from a computer).
 import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
 import { get, put, del } from '../db.js';
-import { FOTOS_RADIO, ETIQUETAS, ponerFoto, camposVacios, avisoBateria } from '../radios/modelo.js';
+import { FOTOS_RADIO, ETIQUETAS, ponerFoto, faltantesRadio, camposVacios, avisoBateria } from '../radios/modelo.js';
 import { addFotoRadio, addPlantilla, saveRadio } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
@@ -23,14 +23,19 @@ function miniatura(rec) {
 }
 
 /** Puts what was read from a photo into the empty fields; anything filled needs a new confirmation. Returns how many fields were filled. */
-export function aplicarLectura(datos, { inputs, radio, desconfirmar }) {
-  let n = 0;
+export function aplicarLectura(datos, { inputs, radio, desconfirmar, caja }) {
+  const llenos = [];
   for (const [c, val] of Object.entries(datos)) {
-    if (inputs[c] && !inputs[c].value.trim()) { markPending(inputs[c], val, { boton: false }); n++; }
+    if (inputs[c] && !inputs[c].value.trim()) { markPending(inputs[c], val, { boton: false }); llenos.push(inputs[c]); }
     else if (!inputs[c]) radio.datos[c] = val; // e.g. the radio S/N in the battery's QR
   }
-  if (n) desconfirmar();
-  return n;
+  if (llenos.length) desconfirmar();
+  if (llenos.length && caja) { // one tap confirms what this photo filled
+    caja.querySelector(':scope > button.confirmar')?.remove();
+    const btn = h('button.btn.confirmar', { type: 'button', onclick: () => { llenos.forEach((i) => i.classList.remove('pendiente')); btn.remove(); } }, '✓ Datos correctos');
+    caja.append(btn);
+  }
+  return llenos.length;
 }
 
 export async function mount(el, { id, rid }) {
@@ -82,9 +87,9 @@ export async function mount(el, { id, rid }) {
       try {
         const { leerFoto } = await import('../radios/leerFoto.js');
         const datos = await leerFoto(f.uso, file);
-        const n = aplicarLectura(datos, { inputs, radio, desconfirmar });
+        const n = aplicarLectura(datos, { inputs, radio, desconfirmar, caja: tarjetaEl });
         leerCampos(); pintarAviso(); await guardarBorrador();
-        estado.textContent = n ? 'Revise los datos en amarillo.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
+        estado.textContent = n ? 'Revise los datos en amarillo y toque “✓ Datos correctos”.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
       } catch {
         estado.textContent = 'No se pudo leer: escríbalos.';
       } finally {
@@ -92,7 +97,7 @@ export async function mount(el, { id, rid }) {
       }
     };
     const btnTomar = h('button.btn.primary', { type: 'button', onclick: async () => { await tomar(false); btnTomar.textContent = radio.fotos[f.uso] ? '📷 Cambiar foto' : '📷 Tomar foto'; } }, radio.fotos[f.uso] ? '📷 Cambiar foto' : '📷 Tomar foto');
-    return h('section.card.foto-radio', { 'data-uso': f.uso },
+    const tarjetaEl = h('section.card.foto-radio', { 'data-uso': f.uso },
       h('h2', {}, f.titulo),
       caja,
       h('div.row', {},
@@ -100,6 +105,7 @@ export async function mount(el, { id, rid }) {
         h('button.btn', { type: 'button', onclick: () => tomar(true) }, 'Elegir de la galería')),
       estado,
       ...campos);
+    return tarjetaEl;
   };
 
   const plantillaInfo = h('div.muted', {});
@@ -119,6 +125,13 @@ export async function mount(el, { id, rid }) {
 
   const guardar = async () => {
     leerCampos();
+    if (!confirmar.checked && !faltantesRadio(radio).length) {
+      const ok = await confirmDialog('¿Los datos coinciden con las fotos?\n\nRevise que queden igual que en el radio, con sus puntos.', { ok: 'Sí, coinciden', cancel: 'Revisar' });
+      if (!ok) { el.querySelector('input.pendiente')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      confirmar.checked = true;
+      el.querySelectorAll('input.pendiente').forEach((i) => i.classList.remove('pendiente'));
+      el.querySelectorAll('button.confirmar').forEach((b) => b.remove());
+    }
     radio.confirmado = confirmar.checked;
     const vacios = camposVacios(radio);
     try {
