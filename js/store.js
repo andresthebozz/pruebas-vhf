@@ -97,3 +97,48 @@ export async function addFotoRegistro(owner, blob, name, marcar) {
   if (!marcar) await enqueue('media', rec.id);
   return rec;
 }
+
+// ---- Mantenimiento de radios ----
+
+export async function saveRevision(rev) {
+  rev.actualizado = new Date().toISOString();
+  await put('revisiones', rev);
+  await enqueue('revision', rev.id);
+  return rev;
+}
+
+/** Saves a radio: needs its 7 photos and the confirmed data. Queues it and its stamped photos. */
+export async function saveRadio(radio) {
+  const { faltantesRadio } = await import('./radios/modelo.js');
+  const faltan = faltantesRadio(radio);
+  if (faltan.length) throw new Error(`Faltan fotos: ${faltan.join(', ')}`);
+  if (!radio.confirmado) throw new Error('Confirme los datos del radio');
+  radio.actualizado = new Date().toISOString();
+  await put('radios', radio);
+  await enqueue('radio', radio.id);
+  for (const id of Object.values(radio.fotos)) {
+    const m = await get('media', id);
+    if (m && !m.marcar && !m.uploaded) await enqueue('media', id); // photos still being stamped are queued by marcador.js
+  }
+  return radio;
+}
+
+const p2r = (n) => String(n).padStart(2, '0');
+
+/** Raw photo of a radio (marcador.js stamps it with the SDT logo and then queues it). */
+export async function addFotoRadio(radio, uso, blob, marcar) {
+  ultimoCreado = Math.max(Date.now(), ultimoCreado + 1);
+  const rec = { id: uuid(), revisionId: radio.revisionId, radioId: radio.id, radioNumero: radio.numero, uso, testId: null, pointId: null, kind: 'foto', name: `RADIO_${p2r(radio.numero)}_${uso}.jpg`, mime: blob.type || 'image/jpeg', blob, uploaded: false, creado: ultimoCreado, marcar };
+  await put('media', rec);
+  return rec;
+}
+
+/** Cloned template of a radio (any file); it is queued right away and the radio records it. */
+export async function addPlantilla(radio, file) {
+  const rec = { id: uuid(), revisionId: radio.revisionId, radioId: radio.id, radioNumero: radio.numero, uso: 'plantilla', testId: null, pointId: null, kind: 'plantilla', name: file.name || 'plantilla', mime: file.type || 'application/octet-stream', blob: file, uploaded: false, creado: Date.now() };
+  await put('media', rec);
+  await enqueue('media', rec.id);
+  radio.plantilla = { mediaId: rec.id, nombre: rec.name, subida: new Date().toISOString() };
+  if (await get('radios', radio.id)) { await put('radios', radio); await enqueue('radio', radio.id); }
+  return rec;
+}

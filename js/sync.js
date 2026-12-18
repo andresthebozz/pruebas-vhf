@@ -3,7 +3,7 @@
 import { get, put, del, all, byTest, getSetting, setSetting } from './db.js';
 
 export const CHUNK = 5 * 1024 * 1024; // multiple of 256 KiB, as Drive requires
-const ORDER = { visita: 0, reg: 0, test: 0, point: 1, track: 2, media: 3 };
+const ORDER = { visita: 0, reg: 0, test: 0, revision: 0, point: 1, radio: 1, track: 2, media: 3 };
 
 export async function pendingCount() {
   return (await all('queue')).length;
@@ -43,7 +43,8 @@ async function uploadMedia(rec, fetchImpl, onProgress) {
     if (!rec.uploadUrl) {
       const start = await api('startUpload', {
         testId: rec.testId, pointId: rec.pointId, visitaId: rec.visitaId, owner: rec.owner, mediaId: rec.id, name: rec.name, mime: rec.mime, size,
-        subfolder: rec.visitaId || rec.owner || rec.kind === 'kml' ? '' : rec.kind === 'video' ? 'videos' : 'fotos',
+        revisionId: rec.revisionId, radioId: rec.radioId, radioNumero: rec.radioNumero,
+        subfolder: rec.visitaId || rec.owner || rec.revisionId || rec.kind === 'kml' ? '' : rec.kind === 'video' ? 'videos' : 'fotos',
       }, fetchImpl);
       if (start.done) { rec.driveId = start.driveId; rec.url = start.url; } else { rec.uploadUrl = start.uploadUrl; rec.uploadedBytes = 0; }
       await put('media', rec);
@@ -75,7 +76,7 @@ async function uploadMedia(rec, fetchImpl, onProgress) {
       await put('media', rec);
     }
   }
-  const fin = await api('finishUpload', { testId: rec.testId, pointId: rec.pointId, visitaId: rec.visitaId, owner: rec.owner, mediaId: rec.id, driveId: rec.driveId, name: rec.name, kind: rec.kind }, fetchImpl);
+  const fin = await api('finishUpload', { testId: rec.testId, pointId: rec.pointId, visitaId: rec.visitaId, owner: rec.owner, revisionId: rec.revisionId, radioId: rec.radioId, radioNumero: rec.radioNumero, mediaId: rec.id, driveId: rec.driveId, name: rec.name, kind: rec.kind }, fetchImpl);
   rec.url = fin.url || rec.url || `https://drive.google.com/file/d/${rec.driveId}/view`;
   rec.uploaded = true;
   rec.uploadUrl = null;
@@ -89,6 +90,12 @@ async function process(item, fetchImpl, onProgress) {
       const { key, tabla, ...obj } = rec;
       await api('upsertRegistro', { tabla, obj }, fetchImpl);
     }
+  } else if (item.kind === 'revision') {
+    const revision = await get('revisiones', item.refId);
+    if (revision) await api('upsertRevision', { revision }, fetchImpl);
+  } else if (item.kind === 'radio') {
+    const radio = await get('radios', item.refId);
+    if (radio) await api('upsertRadio', { radio }, fetchImpl);
   } else if (item.kind === 'visita') {
     const visita = await get('visitas', item.refId);
     if (visita) await api('upsertVisita', { visita }, fetchImpl);
@@ -109,7 +116,7 @@ async function process(item, fetchImpl, onProgress) {
   }
 }
 
-const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido', visita: 'Visita', reg: 'Registro' };
+const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido', visita: 'Visita', reg: 'Registro', revision: 'Mantenimiento de radios', radio: 'Radio' };
 
 async function itemName(item) {
   if (item.kind === 'media') return (await get('media', item.refId))?.name || 'Archivo';
