@@ -15,10 +15,26 @@ export function nombreInforme(rev, ext) {
   return `Mantenimiento de radios – ${limpiarNombre(rev.cliente)} – ${limpiarNombre(rev.sitio)} – ${rev.fecha}.${ext}`;
 }
 
-/** Table rows: header + one row per radio sorted by number (15 columns). */
+const fechaCorta = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`; };
+/** "name (dd/mm/yyyy)" of a radio's template, or ''. */
+export const textoPlantilla = (p) => (p ? `${p.nombre}${p.subida && fechaCorta(p.subida) ? ` (${fechaCorta(p.subida)})` : ''}` : '');
+
+/** Table rows: header + one row per radio sorted by number: N.º, 13 data, template, 7 photo links (22 columns). */
 export function filasRadios(radios) {
-  return [['N.º', ...CAMPOS.map((c) => ETIQUETAS[c]), 'Plantilla'],
-    ...ordenar(radios).map((r) => [String(r.numero), ...CAMPOS.map((c) => r.datos?.[c] || ''), r.plantilla?.nombre || ''])];
+  return [['N.º', ...CAMPOS.map((c) => ETIQUETAS[c]), 'Plantilla', ...FOTOS_RADIO.map((f) => `Foto ${f.titulo}`)],
+    ...ordenar(radios).map((r) => [String(r.numero), ...CAMPOS.map((c) => r.datos?.[c] || ''), textoPlantilla(r.plantilla), ...FOTOS_RADIO.map((f) => r.enlaces?.[f.uso] || '')])];
+}
+
+/** Copies of the radios with the Drive links of their photos (enlaces) and of their template (plantilla.url). */
+export async function enlacesDeRevision(radios, getRec) {
+  const out = [];
+  for (const r of radios) {
+    const enlaces = {};
+    for (const f of FOTOS_RADIO) { const m = r.fotos?.[f.uso] && (await getRec(r.fotos[f.uso])); if (m?.url) enlaces[f.uso] = m.url; }
+    const pm = r.plantilla?.mediaId && (await getRec(r.plantilla.mediaId));
+    out.push({ ...r, enlaces, plantilla: r.plantilla ? { ...r.plantilla, url: pm?.url || r.plantilla.url } : null });
+  }
+  return out;
 }
 
 function b64ToBlob(b64, mime) {
@@ -110,13 +126,16 @@ export async function pdfRevision({ revision: v, radios, fotos }) {
   for (const r of lista) {
     doc.addPage();
     banda(`Radio ${p2(r.numero)}${r.datos?.usuario ? ' – ' + r.datos.usuario : ''}`, `${v.cliente || ''} – ${v.sitio || ''}`);
-    const pares = [...CAMPOS.map((c) => [ETIQUETAS[c], r.datos?.[c] || '']), ['Plantilla clonada', r.plantilla?.nombre || 'Sin plantilla']];
+    const pares = [...CAMPOS.map((c) => [ETIQUETAS[c], r.datos?.[c] || '']), ['Plantilla clonada', textoPlantilla(r.plantilla) || 'Sin plantilla']];
     const body = [];
     for (let i = 0; i < pares.length; i += 2) body.push([...pares[i], ...(pares[i + 1] || ['', ''])]);
     doc.autoTable({
       startY: 27, theme: 'grid', body, styles: { fontSize: 9, cellPadding: 1.5 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 2: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] } },
       margin: { left: M, right: M },
+      didDrawCell: (d) => { // the template's name opens its file in Drive
+        if (r.plantilla?.url && d.section === 'body' && d.row.index === body.length - 1 && d.column.index === 1) doc.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { url: r.plantilla.url });
+      },
     });
     // Photos: 4 + 3 grid, each fitted in its cell with its title below.
     const gap = 3, cols = 4;
@@ -184,7 +203,9 @@ export async function excelRevision({ revision: v, radios, fotos }) {
     if (i > 0) {
       row.getCell(1).value = fila[0];
       const r = lista[i - 1];
-      if (r.plantilla?.url) row.getCell(fila.length).value = { text: r.plantilla.nombre, hyperlink: r.plantilla.url };
+      const nP = CAMPOS.length + 2;
+      if (r.plantilla?.url) row.getCell(nP).value = { text: textoPlantilla(r.plantilla), hyperlink: r.plantilla.url };
+      FOTOS_RADIO.forEach((f, j) => { const u = r.enlaces?.[f.uso]; if (u) { const c = row.getCell(nP + 1 + j); c.value = { text: 'Ver foto', hyperlink: u }; c.font = { color: { argb: 'FF0B57D0' }, underline: true }; } });
     }
   });
 

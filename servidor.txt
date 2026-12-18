@@ -716,6 +716,9 @@ function upsertRadio_(r) {
     var d = r.datos || {};
     var prev = rows_('Radios').filter(function (x) { return String(x[0]) === String(r.id); })[0];
     var plantilla = prev ? prev[HEADERS.Radios.indexOf('Plantilla')] : '';
+    if (prev && !r.plantilla) { // another device saved it without the template uploaded from the computer
+      try { var antes = JSON.parse(prev[HEADERS.Radios.length - 1]); if (antes && antes.plantilla) r.plantilla = antes.plantilla; } catch (e) {}
+    }
     if (!plantilla) { // template uploaded before the radio was saved
       var a = rows_('Archivos').filter(function (x) { return String(x[2]) === String(r.id) && x[3] === 'plantilla'; }).pop();
       if (a) plantilla = a[6];
@@ -751,6 +754,6 @@ function getRevision_(id) {
   var radios = rows_('Radios').filter(function (r) { return String(r[1]) === String(id); })
     .map(function (r) { return JSON.parse(r[HEADERS.Radios.length - 1]); });
   var archivos = rows_('Archivos').filter(function (r) { return String(r[1]) === 'RV:' + id; })
-    .map(function (r) { return { mediaId: r[0], radioId: r[2], kind: r[3], name: r[4], driveId: r[5], url: r[6] }; });
+    .map(function (r) { return { mediaId: r[0], radioId: r[2], kind: r[3], name: r[4], driveId: r[5], url: r[6], fecha: r[7] instanceof Date ? r[7].toISOString() : r[7] }; });
   return { ok: true, revision: revision, radios: radios, archivos: archivos, folderUrl: revisionFolder_(revision).getUrl() };
 }

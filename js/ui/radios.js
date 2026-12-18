@@ -1,7 +1,7 @@
 // Mantenimiento de radios: list of visits, new visit, and one visit with its radios.
 import { h, fill, setTitle, field, toast } from './components.js';
 import { all, get, put, byIndex } from '../db.js';
-import { nuevaRevision, nuevoRadio, faltantesRadio } from '../radios/modelo.js';
+import { nuevaRevision, nuevoRadio, estadoRadio as estado } from '../radios/modelo.js';
 import { saveRevision } from '../store.js';
 import { api, syncSoon } from '../sync.js';
 import { perfil } from '../perfil.js';
@@ -14,6 +14,14 @@ export async function traerRevision(id, apiFn = api) {
   const r = await apiFn('getRevision', { id });
   await put('revisiones', r.revision);
   for (const radio of r.radios || []) if (!(await get('radios', radio.id))) await put('radios', radio);
+  // A template uploaded from another device (e.g. the computer) is added to the radio here.
+  for (const a of (r.archivos || []).filter((x) => x.kind === 'plantilla')) {
+    const local = await get('radios', a.radioId);
+    if (local && local.plantilla?.mediaId !== a.mediaId && !(local.plantilla && !(await get('media', local.plantilla.mediaId))?.uploaded)) {
+      local.plantilla = { mediaId: a.mediaId, nombre: a.name, subida: a.fecha || new Date().toISOString() };
+      await put('radios', local);
+    }
+  }
   for (const a of r.archivos || []) {
     if (await get('media', a.mediaId)) continue;
     const radio = (r.radios || []).find((x) => x.id === a.radioId);
@@ -23,11 +31,8 @@ export async function traerRevision(id, apiFn = api) {
 }
 
 function estadoRadio(radio, guardado) {
-  const faltan = faltantesRadio(radio).length;
-  if (faltan) return h('span.badge.amarillo', {}, `Faltan ${faltan} foto${faltan > 1 ? 's' : ''}`);
-  if (!guardado) return h('span.badge.amarillo', {}, 'Sin guardar');
-  if (!radio.plantilla) return h('span.badge.amarillo', {}, 'Sin plantilla');
-  return h('span.badge.verde', {}, 'Completo');
+  const e = estado(radio, guardado);
+  return h(`span.badge.${e.color}`, {}, e.texto);
 }
 
 /** Header fields of a visit (new or existing). */
@@ -90,6 +95,9 @@ async function revision(el, id) {
   let v = await get('revisiones', id);
   if (!v) {
     try { v = await traerRevision(id); } catch { location.hash = '#/sdt/radios'; return; }
+  } else if (navigator.onLine) {
+    // Bring templates uploaded from another device; quietly, without delaying the screen much.
+    try { v = await Promise.race([traerRevision(id), new Promise((_, no) => setTimeout(() => no(new Error('lento')), 4000))]); } catch { /* offline or slow: local copy */ }
   }
   setTitle(`${v.cliente} – ${v.sitio}`, '#/sdt/radios');
   const radios = (await byIndex('radios', 'revisionId', id)).sort((a, b) => a.numero - b.numero);

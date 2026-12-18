@@ -140,6 +140,6 @@ export async function addPlantilla(radio, file) {
   await enqueue('media', rec.id);
   radio.plantilla = { mediaId: rec.id, nombre: rec.name, subida: new Date().toISOString() };
   // A radio already saved complete goes up again with its template; a draft only keeps it locally.
-  if (radio.actualizado) { await put('radios', radio); await enqueue('radio', radio.id); }
+  if (radio.actualizado && radio.confirmado) { await put('radios', radio); await enqueue('radio', radio.id); }
   return rec;
 }

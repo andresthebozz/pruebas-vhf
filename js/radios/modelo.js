@@ -60,3 +60,18 @@ export function avisoBateria(radio) {
   if (!serie || !serieRadioQR || serie.trim().toUpperCase() === serieRadioQR.trim().toUpperCase()) return null;
   return `La batería está marcada para el radio S/N ${serieRadioQR}, no para este (${serie}).`;
 }
+
+/** Ready for the report: its 7 photos and the data confirmed against them. */
+export function listoParaInforme(radio) {
+  return !faltantesRadio(radio).length && !!radio.confirmado;
+}
+
+/** Status shown in the visit's list: {texto, color}. */
+export function estadoRadio(radio, guardado) {
+  const faltan = faltantesRadio(radio).length;
+  if (faltan) return { texto: `Faltan ${faltan} foto${faltan > 1 ? 's' : ''}`, color: 'amarillo' };
+  if (!radio.confirmado) return { texto: 'Sin confirmar', color: 'amarillo' };
+  if (!guardado) return { texto: 'Sin guardar', color: 'amarillo' };
+  if (!radio.plantilla) return { texto: 'Sin plantilla', color: 'amarillo' };
+  return { texto: 'Completo', color: 'verde' };
+}

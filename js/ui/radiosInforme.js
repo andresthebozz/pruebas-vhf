@@ -2,15 +2,15 @@
 import { h, toast, downloadBlob } from './components.js';
 import { get } from '../db.js';
 import { api } from '../sync.js';
-import { pdfRevision, excelRevision, nombreInforme, fotosDeRevision } from '../radios/informe.js';
-import { faltantesRadio } from '../radios/modelo.js';
+import { pdfRevision, excelRevision, nombreInforme, fotosDeRevision, enlacesDeRevision } from '../radios/informe.js';
+import { listoParaInforme } from '../radios/modelo.js';
 
 export function attach({ el, revision, radios }) {
   const estado = h('div.muted', {});
   const hacer = (tipo) => async (ev) => {
     const btn = ev.currentTarget;
-    const listos = radios.filter((r) => !faltantesRadio(r).length);
-    if (!listos.length) { toast('Todavía no hay radios con sus 7 fotos', 'rojo'); return; }
+    const listos = await enlacesDeRevision(radios.filter(listoParaInforme), (id) => get('media', id));
+    if (!listos.length) { toast('Todavía no hay radios con sus 7 fotos y los datos confirmados', 'rojo'); return; }
     btn.disabled = true;
     try {
       const { fotos, faltan } = await fotosDeRevision(listos, (id) => get('media', id), (driveId) => api('getMedia', { driveId }), { onProgress: (t) => { estado.textContent = t; } });
@@ -18,7 +18,7 @@ export function attach({ el, revision, radios }) {
       const blob = tipo === 'pdf' ? await pdfRevision({ revision, radios: listos, fotos }) : await excelRevision({ revision, radios: listos, fotos });
       await downloadBlob(blob, nombreInforme(revision, tipo === 'pdf' ? 'pdf' : 'xlsx'));
       const sinTerminar = radios.length - listos.length;
-      estado.textContent = [faltan.length ? `No se pudieron bajar: ${faltan.join(', ')}.` : '', sinTerminar ? `${sinTerminar} radio(s) sin sus 7 fotos no se incluyeron.` : ''].filter(Boolean).join(' ');
+      estado.textContent = [faltan.length ? `No se pudieron bajar: ${faltan.join(', ')}.` : '', sinTerminar ? `${sinTerminar} radio(s) sin sus 7 fotos o sin confirmar no se incluyeron.` : ''].filter(Boolean).join(' ');
     } catch (e) {
       console.error(e);
       estado.textContent = '';

@@ -22,6 +22,17 @@ function miniatura(rec) {
     h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
 }
 
+/** Puts what was read from a photo into the empty fields; anything filled needs a new confirmation. Returns how many fields were filled. */
+export function aplicarLectura(datos, { inputs, radio, desconfirmar }) {
+  let n = 0;
+  for (const [c, val] of Object.entries(datos)) {
+    if (inputs[c] && !inputs[c].value.trim()) { markPending(inputs[c], val, { boton: false }); n++; }
+    else if (!inputs[c]) radio.datos[c] = val; // e.g. the radio S/N in the battery's QR
+  }
+  if (n) desconfirmar();
+  return n;
+}
+
 export async function mount(el, { id, rid }) {
   const v = await get('revisiones', id);
   const radio = await get('radios', rid);
@@ -67,18 +78,17 @@ export async function mount(el, { id, rid }) {
       procesarPendientes();
       if (!f.campos.length) return;
       estado.textContent = 'Leyendo los datos de la foto…';
+      confirmar.disabled = true;
       try {
         const { leerFoto } = await import('../radios/leerFoto.js');
         const datos = await leerFoto(f.uso, file);
-        let n = 0;
-        for (const [c, val] of Object.entries(datos)) {
-          if (inputs[c] && !inputs[c].value.trim()) { markPending(inputs[c], val, { boton: false }); n++; }
-          else if (!inputs[c]) radio.datos[c] = val; // e.g. the radio S/N in the battery's QR
-        }
+        const n = aplicarLectura(datos, { inputs, radio, desconfirmar });
         leerCampos(); pintarAviso(); await guardarBorrador();
         estado.textContent = n ? 'Revise los datos en amarillo.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
       } catch {
         estado.textContent = 'No se pudo leer: escríbalos.';
+      } finally {
+        confirmar.disabled = false;
       }
     };
     const btnTomar = h('button.btn.primary', { type: 'button', onclick: async () => { await tomar(false); btnTomar.textContent = radio.fotos[f.uso] ? '📷 Cambiar foto' : '📷 Tomar foto'; } }, radio.fotos[f.uso] ? '📷 Cambiar foto' : '📷 Tomar foto');
