@@ -174,6 +174,7 @@ export async function mount(el, { id, pid }) {
     await savePoint(point);
     const prev = await getSetting('ultimoNumero', null);
     if (!Number.isFinite(prev) || point.numero > prev) await setSetting('ultimoNumero', point.numero);
+    setLeaveGuard(null);
     toast(`Punto ${point.numero} guardado`, 'verde');
     import('../sync.js').then((m) => m.syncSoon());
     location.hash = `#/vhf/prueba/${id}`;
@@ -205,6 +206,7 @@ export async function mount(el, { id, pid }) {
 
   renderPhone();
   if (isNew) actualizar();
+  setLeaveGuard(guardiaFormulario(el, () => point.media.length));
 
   // Optional add-ons wired by later modules (media, OCR); missing modules are skipped.
   const ctx = { el, test, point, mediaBox, gLat, gLon, gAlt, readGarmin, markPending };

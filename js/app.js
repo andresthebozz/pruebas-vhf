@@ -4,6 +4,7 @@ import { h, toast } from './ui/components.js';
 import { autoSync, onSyncChange } from './sync.js';
 import { all } from './db.js';
 import { matchRoute } from './routes.js';
+import { canLeave, setLeaveGuard } from './ui/guard.js';
 
 import { vigilarActualizaciones } from './actualizar.js';
 
@@ -13,8 +14,16 @@ if ('serviceWorker' in navigator) {
 }
 
 let cleanup = null;
+let hashActual = location.hash || '#/';
 
 async function render() {
+  const hash0 = location.hash || '#/';
+  if (hash0 !== hashActual && !(await canLeave())) {
+    history.pushState(null, '', hashActual); // stays on the form
+    return;
+  }
+  hashActual = hash0;
+  setLeaveGuard(null);
   const el = document.getElementById('app');
   if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
   cleanup = null;
