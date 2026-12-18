@@ -4,7 +4,7 @@ import { h, fill, field, toast, setTitle, qualityPicker, confirmDialog } from '.
 import { fotosFaltantes, USOS_INFORME } from '../reports/rows.js';
 import { get, getSetting, setSetting, byTest } from '../db.js';
 import { newPoint, normalizeDbm, nextPointNumber, measurementLabels } from '../model.js';
-import { parseDMS, formatDMS, compareFixes } from '../coords.js';
+import { parseDMS, formatDMS, compareFixes, puntoConMismasCoords } from '../coords.js';
 import { getFix, accuracyWarning } from '../gps.js';
 import { savePoint } from '../store.js';
 import { thresholds } from '../settings.js';
@@ -158,6 +158,13 @@ export async function mount(el, { id, pid }) {
     if (!Number.isFinite(point.numero)) return toast('Escriba el número del punto', 'rojo');
     if (!readGarmin()) return toast('Revise las coordenadas del Garmin', 'rojo');
     if (!point.garmin && !point.phone) return toast('Falta ubicación: escriba las coordenadas del Garmin o espere el GPS', 'rojo');
+    const otro = puntoConMismasCoords(point, await byTest('points', id));
+    if (otro && !(await confirmDialog(
+      `Estas coordenadas son las mismas del punto ${otro.numero}${otro.nombre ? ` (${otro.nombre})` : ''}. Revise si tomó la foto del GPS correcta.`,
+      { ok: 'Guardar así', cancel: 'Corregir' }))) {
+      document.getElementById('garmin')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     if (dbmErrors.some((e) => !e.hidden)) return toast('Revise los valores de dBm', 'rojo');
     if (el.querySelector('input.pendiente')) return toast('Confirme los valores leídos de la foto (resaltados en amarillo)', 'rojo');
     const media = (await Promise.all(point.media.map((m) => get('media', m)))).filter(Boolean);

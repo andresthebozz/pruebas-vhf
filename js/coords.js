@@ -152,3 +152,9 @@ export function compareFixes(garmin, phone, thresholds) {
   const altDiff = hasAlt ? Math.round(Math.abs(garmin.alt - phone.alt) * 10) / 10 : null;
   return { meters, altDiff, level, altWarn: hasAlt && altDiff > thresholds.altura };
 }
+
+/** Another point of the test whose Garmin coordinates are within `metros` of this one's, or null. */
+export function puntoConMismasCoords(point, otros, metros = 20) {
+  if (!point?.garmin) return null;
+  return (otros || []).find((o) => o.id !== point.id && o.garmin && distanceMeters(point.garmin, o.garmin) <= metros) || null;
+}
