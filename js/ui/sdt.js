@@ -7,6 +7,7 @@ export const MODULOS = [
   { nombre: 'Jornada laboral', icono: '🕘', href: '#/sdt/jornada', permiso: 'jornada', texto: 'Entrada y salida con foto, horas extra' },
   { nombre: 'Liquidación', icono: '💵', href: '#/sdt/liquidacion', permiso: 'liquidacion', texto: 'Resumen del mes, fotos y liquidación en PDF' },
   { nombre: 'Inventario', icono: '📦', href: '#/sdt/inventario', permiso: 'inventario', texto: 'Ingresos, egresos e instalaciones' },
+  { nombre: 'Mantenimiento de radios', icono: '📻', href: '#/sdt/radios', texto: 'Datos y fotos de cada radio, plantilla e informe' },
   { nombre: 'Pruebas VHF', icono: '📡', href: '#/vhf', texto: 'Pruebas de cobertura, rutas e informes' },
 ];
 

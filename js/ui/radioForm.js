@@ -1,0 +1,153 @@
+// One radio of a Mantenimiento de radios visit: its 7 photos (each fills its data),
+// confirmation of the data, and the cloned template (can be uploaded later, also from a computer).
+import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
+import { get, put, del } from '../db.js';
+import { FOTOS_RADIO, ETIQUETAS, ponerFoto, camposVacios, avisoBateria } from '../radios/modelo.js';
+import { addFotoRadio, addPlantilla, saveRadio } from '../store.js';
+import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
+import { procesarPendientes, onFotoLista } from '../marcador.js';
+import { startTrack } from '../gps.js';
+import { syncSoon } from '../sync.js';
+import { markPending } from './pointForm.js';
+
+const GPS_FRESCO_MS = 2 * 60000;
+const p2 = (n) => String(n).padStart(2, '0');
+
+function miniatura(rec) {
+  if (!rec) return h('div.falta-foto', {}, 'Falta la foto');
+  if (!rec.blob) return h('a.muted', { href: rec.url, target: '_blank', rel: 'noopener' }, 'En Drive ✓ (ver)');
+  const url = URL.createObjectURL(rec.blob);
+  return h('figure', {},
+    h('img', { src: url, alt: rec.name, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
+    h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
+}
+
+export async function mount(el, { id, rid }) {
+  const v = await get('revisiones', id);
+  const radio = await get('radios', rid);
+  if (!v || !radio) { location.hash = v ? `#/sdt/radios/${id}` : '#/sdt/radios'; return; }
+  const volver = `#/sdt/radios/${id}`;
+  setTitle(`Radio ${p2(radio.numero)}`, volver);
+
+  const inputs = {};
+  const confirmar = h('input', { type: 'checkbox', checked: !!radio.confirmado, 'data-confirmar': '' });
+  const aviso = h('div.banner.amarillo', { hidden: true });
+  const guardarBorrador = () => put('radios', radio);
+  const desconfirmar = () => { radio.confirmado = false; confirmar.checked = false; };
+  const leerCampos = () => { for (const [c, i] of Object.entries(inputs)) radio.datos[c] = i.value.trim(); };
+  const pintarAviso = () => { const a = avisoBateria(radio); aviso.hidden = !a; aviso.textContent = a || ''; };
+
+  // GPS on while this screen is open, for the SDT stamp of each photo.
+  let ultimo = null;
+  const stopGps = startTrack((fix) => { ultimo = fix; }, { minMeters: 0, minMs: 0, onError: () => {} });
+
+  const cajas = {};
+  const tarjeta = (f) => {
+    const caja = h('div.thumbs', {});
+    const estado = h('div.muted', {});
+    cajas[f.uso] = caja;
+    const campos = f.campos.map((c) => {
+      const i = h('input', { type: 'text', value: radio.datos[c] || '', 'data-campo': c, autocomplete: 'off', spellcheck: false });
+      i.addEventListener('input', (ev) => { if (!ev.bubbles) return; /* filled from the photo (markPending) */ i.classList.remove('pendiente'); leerCampos(); desconfirmar(); pintarAviso(); guardarBorrador(); });
+      inputs[c] = i;
+      return field(ETIQUETAS[c], i);
+    });
+    const tomar = async (desdeGaleria) => {
+      const file = desdeGaleria ? (await pickFromGallery()).find((x) => x.type.startsWith('image/')) : await capturePhoto();
+      if (!file) return;
+      const fecha = new Date();
+      const loc = ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null;
+      const anterior = radio.fotos[f.uso] && (await get('media', radio.fotos[f.uso]));
+      const rec = await addFotoRadio(radio, f.uso, file, { fecha: fecha.toISOString(), loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Radio ${p2(radio.numero)} · ${f.titulo}`] });
+      ponerFoto(radio, f.uso, rec.id);
+      confirmar.checked = false;
+      if (anterior && !anterior.uploaded) { await del('media', anterior.id); await del('queue', `media:${anterior.id}`); }
+      await guardarBorrador();
+      caja.replaceChildren(miniatura(rec));
+      procesarPendientes();
+      if (!f.campos.length) return;
+      estado.textContent = 'Leyendo los datos de la foto…';
+      try {
+        const { leerFoto } = await import('../radios/leerFoto.js');
+        const datos = await leerFoto(f.uso, file);
+        let n = 0;
+        for (const [c, val] of Object.entries(datos)) {
+          if (inputs[c] && !inputs[c].value.trim()) { markPending(inputs[c], val, { boton: false }); n++; }
+          else if (!inputs[c]) radio.datos[c] = val; // e.g. the radio S/N in the battery's QR
+        }
+        leerCampos(); pintarAviso(); await guardarBorrador();
+        estado.textContent = n ? 'Revise los datos en amarillo.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
+      } catch {
+        estado.textContent = 'No se pudo leer: escríbalos.';
+      }
+    };
+    const btnTomar = h('button.btn.primary', { type: 'button', onclick: async () => { await tomar(false); btnTomar.textContent = radio.fotos[f.uso] ? '📷 Cambiar foto' : '📷 Tomar foto'; } }, radio.fotos[f.uso] ? '📷 Cambiar foto' : '📷 Tomar foto');
+    return h('section.card.foto-radio', { 'data-uso': f.uso },
+      h('h2', {}, f.titulo),
+      caja,
+      h('div.row', {},
+        btnTomar,
+        h('button.btn', { type: 'button', onclick: () => tomar(true) }, 'Elegir de la galería')),
+      estado,
+      ...campos);
+  };
+
+  const plantillaInfo = h('div.muted', {});
+  const pintarPlantilla = () => {
+    const p = radio.plantilla;
+    plantillaInfo.textContent = p ? `${p.nombre} · subida el ${new Date(p.subida).toLocaleString('es-CO')}` : 'Sin plantilla todavía. Puede subirla después desde el computador.';
+  };
+  const subirPlantilla = async () => {
+    const file = await pickAnyFile();
+    if (!file) return;
+    await addPlantilla(radio, file);
+    await guardarBorrador();
+    pintarPlantilla();
+    toast('Plantilla guardada; se sube a Drive', 'verde');
+    syncSoon();
+  };
+
+  const guardar = async () => {
+    leerCampos();
+    radio.confirmado = confirmar.checked;
+    const vacios = camposVacios(radio);
+    try {
+      if (radio.confirmado && vacios.length && !(await confirmDialog(`Hay datos vacíos: ${vacios.join(', ')}.\n\n¿Guardar así?`, { ok: 'Guardar así', cancel: 'Volver' }))) return;
+      await saveRadio(radio);
+    } catch (e) {
+      toast(e.message, 'rojo');
+      return;
+    }
+    toast(`Radio ${p2(radio.numero)} guardado`, 'verde');
+    syncSoon();
+    location.hash = volver;
+  };
+
+  confirmar.addEventListener('change', () => {
+    radio.confirmado = confirmar.checked;
+    if (confirmar.checked) el.querySelectorAll('input.pendiente').forEach((i) => i.classList.remove('pendiente'));
+    guardarBorrador();
+  });
+
+  fill(el,
+    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Tome las 7 fotos: cada una llena sus datos. Revise que queden igual que en el radio, con sus puntos.`),
+    aviso,
+    ...FOTOS_RADIO.map(tarjeta),
+    h('section.card', {}, h('h2', {}, 'Plantilla clonada'), plantillaInfo,
+      h('button.btn', { type: 'button', onclick: subirPlantilla, style: { marginTop: '8px' } }, radio.plantilla ? 'Cambiar plantilla' : 'Subir plantilla')),
+    h('section.card', {}, h('label.check', {}, confirmar, 'Confirmo que los datos coinciden con las fotos')),
+    h('div.fab-bar', {},
+      h('a.btn', { href: volver }, 'Volver'),
+      h('button.btn.primary', { type: 'button', onclick: guardar }, 'Guardar radio')),
+  );
+  for (const f of FOTOS_RADIO) cajas[f.uso].replaceChildren(miniatura(radio.fotos[f.uso] && (await get('media', radio.fotos[f.uso]))));
+  pintarPlantilla();
+  pintarAviso();
+
+  const offListo = onFotoLista((rec) => {
+    if (rec.radioId !== radio.id || radio.fotos[rec.uso] !== rec.id) return;
+    cajas[rec.uso]?.replaceChildren(miniatura(rec));
+    syncSoon();
+  });
+  return () => { stopGps(); offListo(); };
+}

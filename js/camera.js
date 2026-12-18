@@ -44,6 +44,8 @@ function pickFile({ accept, capture, multiple = false }) {
 
 export async function capturePhoto() { return (await pickFile({ accept: 'image/*', capture: 'environment' }))[0] || null; }
 export async function captureVideo() { return (await pickFile({ accept: 'video/*', capture: 'environment' }))[0] || null; }
+/** Any file (for the cloned template). */
+export async function pickAnyFile() { return (await pickFile({ accept: '' }))[0] || null; }
 export function pickFromGallery() { return pickFile({ accept: 'image/*,video/*', multiple: true }); }
 
 async function loadBitmap(blob) {
