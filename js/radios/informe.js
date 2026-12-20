@@ -2,7 +2,7 @@
 // and Excel (one row per radio + a sheet with the photos).
 import { loadJsPDF, loadExcelJS, blobToDataURL, imageSize } from '../reports/libs.js';
 import { resizeImage } from '../camera.js';
-import { FOTOS_RADIO, ETIQUETAS } from './modelo.js';
+import { FOTOS_RADIO, ETIQUETAS, VERIFICACION } from './modelo.js';
 
 const BLUE = [11, 87, 208];
 const CAMPOS = FOTOS_RADIO.flatMap((f) => f.campos);
@@ -19,10 +19,11 @@ const fechaCorta = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `$
 /** "name (dd/mm/yyyy)" of a radio's template, or ''. */
 export const textoPlantilla = (p) => (p ? `${p.nombre}${p.subida && fechaCorta(p.subida) ? ` (${fechaCorta(p.subida)})` : ''}` : '');
 
-/** Table rows: header + one row per radio sorted by number: N.º, 13 data, template, 7 photo links (22 columns). */
+/** Table rows: header + one row per radio sorted by number: N.º, 13 data, 7 checks, observations, template, 7 photo links (30 columns). */
 export function filasRadios(radios) {
-  return [['N.º', ...CAMPOS.map((c) => ETIQUETAS[c]), 'Plantilla', ...FOTOS_RADIO.map((f) => `Foto ${f.titulo}`)],
-    ...ordenar(radios).map((r) => [String(r.numero), ...CAMPOS.map((c) => r.datos?.[c] || ''), textoPlantilla(r.plantilla), ...FOTOS_RADIO.map((f) => r.enlaces?.[f.uso] || '')])];
+  return [['N.º', ...CAMPOS.map((c) => ETIQUETAS[c]), ...VERIFICACION.map((v) => v.etiqueta), 'Observaciones', 'Plantilla', ...FOTOS_RADIO.map((f) => `Foto ${f.titulo}`)],
+    ...ordenar(radios).map((r) => [String(r.numero), ...CAMPOS.map((c) => r.datos?.[c] || ''), ...VERIFICACION.map((v) => r.verificacion?.[v.campo] || ''),
+      r.observaciones || '', textoPlantilla(r.plantilla), ...FOTOS_RADIO.map((f) => r.enlaces?.[f.uso] || '')])];
 }
 
 /** Copies of the radios with the Drive links of their photos (enlaces) and of their template (plantilla.url). */
@@ -131,11 +132,24 @@ export async function pdfRevision({ revision: v, radios, fotos }) {
     for (let i = 0; i < pares.length; i += 2) body.push([...pares[i], ...(pares[i + 1] || ['', ''])]);
     doc.autoTable({
       startY: 27, theme: 'grid', body, styles: { fontSize: 9, cellPadding: 1.5 },
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 2: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] } },
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 1: { cellWidth: (W - 2 * M - 80) / 2 }, 2: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 3: { cellWidth: (W - 2 * M - 80) / 2 } },
       margin: { left: M, right: M },
       didDrawCell: (d) => { // the template's name opens its file in Drive
         if (r.plantilla?.url && d.section === 'body' && d.row.index === body.length - 1 && d.column.index === 1) doc.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { url: r.plantilla.url });
       },
+    });
+    // Physical check (2 columns) and observations.
+    const ver = VERIFICACION.map((vf) => [vf.etiqueta, r.verificacion?.[vf.campo] || '—']);
+    const vbody = [];
+    for (let i = 0; i < ver.length; i += 2) vbody.push([...ver[i], ...(ver[i + 1] || ['', ''])]);
+    if (r.observaciones) vbody.push([{ content: 'Observaciones', styles: { fontStyle: 'bold', fillColor: [238, 243, 252] } }, { content: r.observaciones, colSpan: 3 }]);
+    const colorEstado = (t) => (t === 'Deteriorado' || t === 'No tiene' ? [200, 40, 40] : t === 'Regular' ? [180, 120, 0] : null);
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 2, theme: 'grid', head: [[{ content: 'Verificación del radio', colSpan: 4 }]], body: vbody,
+      styles: { fontSize: 9, cellPadding: 1.5 }, headStyles: { fillColor: BLUE },
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 1: { cellWidth: (W - 2 * M - 80) / 2 }, 2: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 3: { cellWidth: (W - 2 * M - 80) / 2 } },
+      didParseCell: (d) => { const c = d.section === 'body' && (d.column.index === 1 || d.column.index === 3) && colorEstado(d.cell.raw); if (c) { d.cell.styles.textColor = c; d.cell.styles.fontStyle = 'bold'; } },
+      margin: { left: M, right: M },
     });
     // Photos: 4 + 3 grid, each fitted in its cell with its title below.
     const gap = 3, cols = 4;
@@ -203,7 +217,7 @@ export async function excelRevision({ revision: v, radios, fotos }) {
     if (i > 0) {
       row.getCell(1).value = fila[0];
       const r = lista[i - 1];
-      const nP = CAMPOS.length + 2;
+      const nP = CAMPOS.length + VERIFICACION.length + 3;
       if (r.plantilla?.url) row.getCell(nP).value = { text: textoPlantilla(r.plantilla), hyperlink: r.plantilla.url };
       FOTOS_RADIO.forEach((f, j) => { const u = r.enlaces?.[f.uso]; if (u) { const c = row.getCell(nP + 1 + j); c.value = { text: 'Ver foto', hyperlink: u }; c.font = { color: { argb: 'FF0B57D0' }, underline: true }; } });
     }

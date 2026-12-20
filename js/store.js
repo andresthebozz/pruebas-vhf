@@ -109,9 +109,11 @@ export async function saveRevision(rev) {
 
 /** Saves a radio: needs its 7 photos and the confirmed data. Queues it and its stamped photos. */
 export async function saveRadio(radio) {
-  const { faltantesRadio } = await import('./radios/modelo.js');
+  const { faltantesRadio, faltaVerificacion } = await import('./radios/modelo.js');
   const faltan = faltantesRadio(radio);
   if (faltan.length) throw new Error(`Faltan fotos: ${faltan.join(', ')}`);
+  const sinVerificar = faltaVerificacion(radio);
+  if (sinVerificar.length) throw new Error(`Falta la verificación: ${sinVerificar.join(', ')}`);
   if (!radio.confirmado) throw new Error('Confirme los datos del radio');
   radio.actualizado = new Date().toISOString();
   await put('radios', radio);

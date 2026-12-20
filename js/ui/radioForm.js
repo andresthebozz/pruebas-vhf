@@ -2,7 +2,7 @@
 // confirmation of the data, and the cloned template (can be uploaded later, also from a computer).
 import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
 import { get, put, del } from '../db.js';
-import { FOTOS_RADIO, ETIQUETAS, ponerFoto, faltantesRadio, camposVacios, avisoBateria } from '../radios/modelo.js';
+import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, ponerFoto, faltantesRadio, faltaVerificacion, camposVacios, avisoBateria } from '../radios/modelo.js';
 import { addFotoRadio, addPlantilla, saveRadio } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
@@ -124,8 +124,29 @@ export async function mount(el, { id, rid }) {
     syncSoon();
   };
 
+  // Physical check: one tap per option; all required.
+  radio.verificacion = radio.verificacion || {};
+  const verifCard = h('section.card', { id: 'verificacion' }, h('h2', {}, 'Verificación del radio'),
+    ...VERIFICACION.map((vf) => {
+      const grupo = h('div.opciones', { role: 'group', 'data-verif': vf.campo });
+      const pintar = () => grupo.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === radio.verificacion[vf.campo])));
+      for (const op of vf.opciones) {
+        grupo.append(h('button.btn', { type: 'button', onclick: () => { radio.verificacion[vf.campo] = op; pintar(); guardarBorrador(); } }, op));
+      }
+      pintar();
+      return h('div.verif', {}, h('div.verif-titulo', {}, vf.etiqueta), grupo);
+    }));
+  const observaciones = h('textarea', { rows: 3, 'data-observaciones': '', placeholder: 'Ej.: antena floja, falta tornillo del clip…' }, radio.observaciones || '');
+  observaciones.addEventListener('input', () => { radio.observaciones = observaciones.value; guardarBorrador(); });
+
   const guardar = async () => {
     leerCampos();
+    const sinVerificar = faltaVerificacion(radio);
+    if (!faltantesRadio(radio).length && sinVerificar.length) {
+      toast(`Falta la verificación: ${sinVerificar.join(', ')}`, 'rojo');
+      verifCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     if (!confirmar.checked && !faltantesRadio(radio).length) {
       const ok = await confirmDialog('¿Los datos coinciden con las fotos?\n\nRevise que queden igual que en el radio, con sus puntos.', { ok: 'Sí, coinciden', cancel: 'Revisar' });
       if (!ok) { el.querySelector('input.pendiente')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
@@ -157,6 +178,8 @@ export async function mount(el, { id, rid }) {
     h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Tome las 7 fotos: cada una llena sus datos. Revise que queden igual que en el radio, con sus puntos.`),
     aviso,
     ...FOTOS_RADIO.map(tarjeta),
+    verifCard,
+    h('section.card', {}, h('h2', {}, 'Observaciones'), observaciones),
     h('section.card', {}, h('h2', {}, 'Plantilla clonada'), plantillaInfo,
       h('button.btn', { type: 'button', onclick: subirPlantilla, style: { marginTop: '8px' } }, radio.plantilla ? 'Cambiar plantilla' : 'Subir plantilla')),
     h('section.card', {}, h('label.check', {}, confirmar, 'Confirmo que los datos coinciden con las fotos')),

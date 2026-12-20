@@ -28,12 +28,30 @@ export const ETIQUETAS = {
   serieBateria: 'S/N batería',
 };
 
+const TIENE = ['Tiene', 'No tiene'];
+const ESTADO = ['Bueno', 'Regular', 'Deteriorado'];
+/** Physical check of each radio (all required): accessories it has, and the state of each part. */
+export const VERIFICACION = [
+  { campo: 'tapaConector', etiqueta: 'Tapa del conector de accesorios', corta: 'Tapa conector', opciones: TIENE },
+  { campo: 'clipCinturon', etiqueta: 'Clip de cinturón (en la batería)', corta: 'Clip cinturón', opciones: TIENE },
+  { campo: 'pantalla', etiqueta: 'Pantalla', corta: 'Pantalla', opciones: ESTADO },
+  { campo: 'teclado', etiqueta: 'Teclado', corta: 'Teclado', opciones: ESTADO },
+  { campo: 'antena', etiqueta: 'Antena', corta: 'Antena', opciones: ESTADO },
+  { campo: 'perillaVolumen', etiqueta: 'Perilla de volumen', corta: 'Perilla volumen', opciones: ESTADO },
+  { campo: 'selectorCanales', etiqueta: 'Selector de canales', corta: 'Selector canales', opciones: ESTADO },
+];
+
+/** Labels of the checks not answered yet. */
+export function faltaVerificacion(radio) {
+  return VERIFICACION.filter((v) => !radio.verificacion?.[v.campo]).map((v) => v.etiqueta);
+}
+
 export function nuevaRevision({ cliente = '', sitio = '', fecha = '', tecnico = '', observaciones = '' } = {}) {
   return { id: uuid(), cliente, sitio, fecha, tecnico, observaciones, creado: Date.now() };
 }
 
 export function nuevoRadio(revisionId, numero) {
-  return { id: uuid(), revisionId, numero, datos: {}, fotos: {}, confirmado: false, plantilla: null, creado: Date.now() };
+  return { id: uuid(), revisionId, numero, datos: {}, fotos: {}, verificacion: {}, observaciones: '', confirmado: false, plantilla: null, creado: Date.now() };
 }
 
 /** Titles of the photos still missing. */
@@ -63,13 +81,14 @@ export function avisoBateria(radio) {
 
 /** Ready for the report: its 7 photos and the data confirmed against them. */
 export function listoParaInforme(radio) {
-  return !faltantesRadio(radio).length && !!radio.confirmado;
+  return !faltantesRadio(radio).length && !faltaVerificacion(radio).length && !!radio.confirmado;
 }
 
 /** Status shown in the visit's list: {texto, color}. */
 export function estadoRadio(radio, guardado) {
   const faltan = faltantesRadio(radio).length;
   if (faltan) return { texto: `Faltan ${faltan} foto${faltan > 1 ? 's' : ''}`, color: 'amarillo' };
+  if (faltaVerificacion(radio).length) return { texto: 'Falta verificación', color: 'amarillo' };
   if (!radio.confirmado) return { texto: 'Sin confirmar', color: 'amarillo' };
   if (!guardado) return { texto: 'Sin guardar', color: 'amarillo' };
   if (!radio.plantilla) return { texto: 'Sin plantilla', color: 'amarillo' };
