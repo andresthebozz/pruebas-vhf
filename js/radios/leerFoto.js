@@ -63,11 +63,15 @@ export async function leerFoto(uso, blob, opts = {}) {
   return datos;
 }
 
-/** Overlapping pieces of the photo (half its size each, zoomed ×2), lower half first: that is where the label's S/N usually is. */
-export async function piezas(blob) {
+/**
+ * Overlapping pieces of the photo (half its size each, zoomed ×2), lower half first: that is where the label's S/N usually is.
+ * max limits how many: each piece is a full OCR pass, and many in a row heat the phone.
+ */
+export const MAX_PIEZAS = 3;
+export async function piezas(blob, max = MAX_PIEZAS) {
   const b = await createImageBitmap(blob);
   const w = b.width / 2, h = b.height / 2;
-  const orden = [[0, 2], [1, 2], [2, 2], [0, 1], [1, 1], [2, 1], [0, 0], [1, 0], [2, 0]];
+  const orden = [[0, 2], [1, 2], [2, 2], [0, 1], [1, 1], [2, 1], [0, 0], [1, 0], [2, 0]].slice(0, max);
   const out = [];
   for (const [i, j] of orden) {
     const c = document.createElement('canvas');

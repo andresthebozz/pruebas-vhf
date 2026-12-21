@@ -202,7 +202,7 @@ export function ponerFotoRep(rep, uso, mediaId) {
   return rep;
 }
 
-/** Titles of the required photos still missing. */
+/** Titles of the expected photos still missing (optional: saving asks first). */
 export function faltantesRep(rep) {
   return FOTOS_REP.filter((f) => f.obligatoria && !rep.fotos?.[f.uso]).map((f) => f.titulo);
 }
@@ -233,19 +233,19 @@ export function faltaTramos(rep) {
   return out;
 }
 
-/** Ready for the report: required photos, readings, sections and data confirmed. */
+/** Ready for the report: readings, sections and data confirmed (photos are optional). */
 export function listoRep(rep) {
-  return !faltantesRep(rep).length && !faltanLecturas(rep).length && !faltaTramos(rep).length && !!rep.confirmado;
+  return !faltanLecturas(rep).length && !faltaTramos(rep).length && !!rep.confirmado;
 }
 
 /** Status shown in the visit's list: {texto, color}. */
 export function estadoRep(rep, guardado) {
   const faltan = faltantesRep(rep).length;
-  if (faltan) return { texto: `Faltan ${faltan} foto${faltan > 1 ? 's' : ''}`, color: 'amarillo' };
   if (faltanLecturas(rep).length) return { texto: 'Faltan lecturas', color: 'amarillo' };
   if (faltaTramos(rep).length) return { texto: 'Falta estado de tramos', color: 'amarillo' };
   if (!rep.confirmado) return { texto: 'Sin confirmar', color: 'amarillo' };
   if (!guardado) return { texto: 'Sin guardar', color: 'amarillo' };
+  if (faltan) return { texto: `Guardada sin ${faltan} foto${faltan > 1 ? 's' : ''}`, color: 'amarillo' };
   if (!rep.plantilla) return { texto: 'Sin plantilla', color: 'amarillo' };
   return { texto: 'Completo', color: 'verde' };
 }

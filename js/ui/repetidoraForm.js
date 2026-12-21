@@ -12,11 +12,11 @@ import { MARCA } from '../radios/modelo.js';
 import { addFotoRep, addPlantillaRep, saveRepetidora, quitarFotoAnterior } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
-import { startTrack } from '../gps.js';
+import { ubicacionBreve } from '../gps.js';
 import { syncSoon } from '../sync.js';
 import { markPending } from './pointForm.js';
 
-const GPS_FRESCO_MS = 2 * 60000;
+const GPS_FRESCO_MS = 30 * 60000; // same site: a fix from the last half hour is good for the stamp
 const p2 = (n) => String(n).padStart(2, '0');
 const COLOR_SEMAFORO = { Bueno: 'verde', Regular: 'amarillo', Malo: 'rojo' };
 const num = (x, d = 1) => x.toLocaleString('es-CO', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -75,9 +75,9 @@ export async function mount(el, { id, rid }) {
   const guardarBorrador = () => put('repetidoras', rep);
   const desconfirmar = () => { rep.confirmado = false; confirmar.checked = false; };
 
-  // GPS on while this screen is open, for the SDT stamp of each photo.
+  // GPS only until a good fix (and again before each photo), for the SDT stamp: always on, it heats the phone.
   let ultimo = null;
-  const stopGps = startTrack((fix) => { ultimo = fix; }, { minMeters: 0, minMs: 0, onError: () => {} });
+  const gps = ubicacionBreve((fix) => { if (!ultimo || fix.acc <= ultimo.acc || fix.t - ultimo.t > 60000) ultimo = fix; });
 
   // ---- photos ----
   const cajas = {};
@@ -89,6 +89,7 @@ export async function mount(el, { id, rid }) {
     const caja = h('div.thumbs', {});
     cajas[uso] = caja;
     const tomar = async (desdeGaleria) => {
+      gps.refrescar();
       const file = desdeGaleria ? (await pickFromGallery()).find((x) => x.type.startsWith('image/')) : await capturePhoto();
       if (!file) return;
       const fecha = new Date();
@@ -245,8 +246,6 @@ export async function mount(el, { id, rid }) {
   };
 
   const guardar = async () => {
-    const fotos = faltantesRep(rep);
-    if (fotos.length) { toast(`Faltan fotos: ${fotos.join(', ')}`, 'rojo'); return; }
     const lect = faltanLecturas(rep);
     if (lect.length) {
       toast(`Faltan lecturas: ${lect.join(', ')}`, 'rojo');
@@ -256,6 +255,8 @@ export async function mount(el, { id, rid }) {
     const tr = faltaTramos(rep);
     if (tr.length) { toast(`Falta el estado de los tramos: ${tr.join(', ')}`, 'rojo'); tramosCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
     if (!(await confirmarPendientes(el))) return;
+    const fotos = faltantesRep(rep);
+    if (fotos.length && !(await confirmDialog(`No se tomaron estas fotos:\n${fotos.join('\n')}\n\n¿Guardar sin ellas? Los datos escritos quedan guardados.`, { ok: 'Guardar sin fotos', cancel: 'Tomar fotos' }))) return;
     const sinCarga = faltaCarga(rep);
     if (sinCarga.length) {
       const puntos = PUNTOS.filter((p) => sinCarga.includes(p.n)).map((p) => p.carga).join('\n');
@@ -283,7 +284,7 @@ export async function mount(el, { id, rid }) {
   confirmar.addEventListener('change', () => { rep.confirmado = confirmar.checked; guardarBorrador(); });
 
   fill(el,
-    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Fotos obligatorias: frontal, etiqueta y las del vatímetro con el sistema conectado.`),
+    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Las fotos son opcionales, pero ayudan: frontal, etiqueta y las del vatímetro con el sistema conectado.`),
     equipo, tecnicos, pruebas, panelDiag, tramosCard, opcionales,
     h('section.card', {}, h('h2', {}, 'Observaciones'), observaciones),
     h('section.card', {}, h('h2', {}, 'Plantilla'), plantillaInfo,
@@ -304,5 +305,5 @@ export async function mount(el, { id, rid }) {
     cajas[rec.uso]?.replaceChildren(miniatura(rec));
     syncSoon();
   });
-  return () => { stopGps(); offListo(); };
+  return () => { gps.stop(); offListo(); };
 }

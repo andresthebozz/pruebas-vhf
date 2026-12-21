@@ -6,11 +6,11 @@ import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, valorVerif, MARCA, ponerFoto, fal
 import { addFotoRadio, addPlantilla, saveRadio, quitarFotoAnterior } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
-import { startTrack } from '../gps.js';
+import { ubicacionBreve } from '../gps.js';
 import { syncSoon } from '../sync.js';
 import { markPending } from './pointForm.js';
 
-const GPS_FRESCO_MS = 2 * 60000;
+const GPS_FRESCO_MS = 30 * 60000; // same site: a fix from the last half hour is good for the stamp
 const p2 = (n) => String(n).padStart(2, '0');
 
 function miniatura(rec) {
@@ -53,9 +53,9 @@ export async function mount(el, { id, rid }) {
   const leerCampos = () => { for (const [c, i] of Object.entries(inputs)) radio.datos[c] = i.value.trim(); };
   const pintarAviso = () => { const a = avisoBateria(radio); aviso.hidden = !a; aviso.textContent = a || ''; };
 
-  // GPS on while this screen is open, for the SDT stamp of each photo.
+  // GPS only until a good fix (and again before each photo), for the SDT stamp: always on, it heats the phone.
   let ultimo = null;
-  const stopGps = startTrack((fix) => { ultimo = fix; }, { minMeters: 0, minMs: 0, onError: () => {} });
+  const gps = ubicacionBreve((fix) => { if (!ultimo || fix.acc <= ultimo.acc || fix.t - ultimo.t > 60000) ultimo = fix; });
 
   const cajas = {};
   const tarjeta = (f) => {
@@ -69,6 +69,7 @@ export async function mount(el, { id, rid }) {
       return field(ETIQUETAS[c], i);
     });
     const tomar = async (desdeGaleria) => {
+      gps.refrescar();
       const file = desdeGaleria ? (await pickFromGallery()).find((x) => x.type.startsWith('image/')) : await capturePhoto();
       if (!file) return;
       const fecha = new Date();
@@ -145,12 +146,14 @@ export async function mount(el, { id, rid }) {
   const guardar = async () => {
     leerCampos();
     const sinVerificar = faltaVerificacion(radio);
-    if (!faltantesRadio(radio).length && sinVerificar.length) {
+    if (sinVerificar.length) {
       toast(`Falta la verificación: ${sinVerificar.join(', ')}`, 'rojo');
       verifCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       return;
     }
-    if (!confirmar.checked && !faltantesRadio(radio).length) {
+    const fotos = faltantesRadio(radio);
+    if (fotos.length && !(await confirmDialog(`No se tomaron estas fotos:\n${fotos.join('\n')}\n\n¿Guardar sin ellas? Los datos escritos quedan guardados.`, { ok: 'Guardar sin fotos', cancel: 'Tomar fotos' }))) return;
+    if (!confirmar.checked) {
       const ok = await confirmDialog('¿Los datos coinciden con las fotos?\n\nRevise que queden igual que en el radio, con sus puntos.', { ok: 'Sí, coinciden', cancel: 'Revisar' });
       if (!ok) { el.querySelector('input.pendiente')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       confirmar.checked = true;
@@ -178,7 +181,7 @@ export async function mount(el, { id, rid }) {
   });
 
   fill(el,
-    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Tome las 7 fotos: cada una llena sus datos. Revise que queden igual que en el radio, con sus puntos.`),
+    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Tome las 7 fotos (son opcionales): cada una llena sus datos. Revise que queden igual que en el radio, con sus puntos.`),
     aviso,
     ...FOTOS_RADIO.map(tarjeta),
     verifCard,
@@ -199,5 +202,5 @@ export async function mount(el, { id, rid }) {
     cajas[rec.uso]?.replaceChildren(miniatura(rec));
     syncSoon();
   });
-  return () => { stopGps(); offListo(); };
+  return () => { gps.stop(); offListo(); };
 }

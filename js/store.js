@@ -109,9 +109,7 @@ export async function saveRevision(rev) {
 
 /** Saves a radio: needs its 7 photos and the confirmed data. Queues it and its stamped photos. */
 export async function saveRadio(radio) {
-  const { faltantesRadio, faltaVerificacion } = await import('./radios/modelo.js');
-  const faltan = faltantesRadio(radio);
-  if (faltan.length) throw new Error(`Faltan fotos: ${faltan.join(', ')}`);
+  const { faltaVerificacion } = await import('./radios/modelo.js'); // photos are optional (the form asks)
   const sinVerificar = faltaVerificacion(radio);
   if (sinVerificar.length) throw new Error(`Falta la verificación: ${sinVerificar.join(', ')}`);
   if (!radio.confirmado) throw new Error('Confirme los datos del radio');
@@ -162,11 +160,9 @@ export async function saveVisitaRep(v) {
   return v;
 }
 
-/** Saves a repeater: required photos, readings of points 1–3, the 3 sections and the confirmed data. */
+/** Saves a repeater: readings of points 1–3, the 3 sections and the confirmed data (photos are optional; the form asks). */
 export async function saveRepetidora(rep) {
-  const { faltantesRep, faltanLecturas, faltaTramos } = await import('./repetidoras/modelo.js');
-  const faltan = faltantesRep(rep);
-  if (faltan.length) throw new Error(`Faltan fotos: ${faltan.join(', ')}`);
+  const { faltanLecturas, faltaTramos } = await import('./repetidoras/modelo.js');
   const lecturas = faltanLecturas(rep);
   if (lecturas.length) throw new Error(`Faltan lecturas: ${lecturas.join(', ')}`);
   const tramos = faltaTramos(rep);

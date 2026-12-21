@@ -54,6 +54,31 @@ export function startTrack(onFix, { minMeters = 10, minMs = 5000, onError = () =
   return () => geolocation.clearWatch(id);
 }
 
+/**
+ * Short GPS use for photo stamps: watches only until a fix within buenaM meters or maxMs,
+ * then turns the GPS off (a GPS searching indoors all the time heats the phone).
+ * refrescar() turns it on again (e.g. when a photo is about to be taken). Returns {refrescar, stop}.
+ */
+export function ubicacionBreve(onFix, { maxMs = 60000, buenaM = 30, geolocation = navigator.geolocation } = {}) {
+  let id = null, timer = null;
+  const apagar = () => {
+    if (id !== null) geolocation.clearWatch(id);
+    clearTimeout(timer);
+    id = null; timer = null;
+  };
+  const refrescar = () => {
+    if (id !== null || !geolocation) return;
+    id = geolocation.watchPosition(
+      (p) => { const f = toFix(p); onFix(f); if (f.acc <= buenaM) apagar(); },
+      () => apagar(),
+      { enableHighAccuracy: true, maximumAge: 30000 },
+    );
+    timer = setTimeout(apagar, maxMs);
+  };
+  refrescar();
+  return { refrescar, stop: apagar };
+}
+
 /** The Capacitor bridge when running inside the Android app and `plugin` is installed, else null. */
 export function nativeCap(plugin, win = globalThis) {
   const c = win.Capacitor;
