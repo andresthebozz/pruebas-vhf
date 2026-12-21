@@ -143,6 +143,16 @@ a.card { display: block; color: inherit; text-decoration: none; }
 /* Mantenimiento de radios: verificación del radio */
 .verif { margin: 10px 0; }
 .verif-titulo { font-weight: 600; margin-bottom: 4px; }
-.opciones { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.opciones { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .opciones button { min-height: 44px; }
-.opciones button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.opciones button { min-width: 0; padding-left: 4px; padding-right: 4px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.opciones .marca { font-size: 1.25em; font-weight: 700; line-height: 1; }
+.opciones button[data-color=verde] .marca { color: #1e8e3e; }
+.opciones button[data-color=amarillo] .marca { color: #c69000; }
+.opciones button[data-color=rojo] .marca { color: #d93025; }
+.opciones button[aria-pressed=true] { color: #fff; }
+.opciones button[aria-pressed=true] .marca { color: #fff; }
+.opciones button[data-color=verde][aria-pressed=true] { background: #1e8e3e; border-color: #1e8e3e; }
+.opciones button[data-color=amarillo][aria-pressed=true] { background: #e0a800; border-color: #e0a800; color: #202124; }
+.opciones button[data-color=amarillo][aria-pressed=true] .marca { color: #202124; }
+.opciones button[data-color=rojo][aria-pressed=true] { background: #d93025; border-color: #d93025; }

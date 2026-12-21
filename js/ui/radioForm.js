@@ -2,7 +2,7 @@
 // confirmation of the data, and the cloned template (can be uploaded later, also from a computer).
 import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
 import { get, put, del } from '../db.js';
-import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, ponerFoto, faltantesRadio, faltaVerificacion, camposVacios, avisoBateria } from '../radios/modelo.js';
+import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, valorVerif, MARCA, ponerFoto, faltantesRadio, faltaVerificacion, camposVacios, avisoBateria } from '../radios/modelo.js';
 import { addFotoRadio, addPlantilla, saveRadio } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
@@ -126,12 +126,15 @@ export async function mount(el, { id, rid }) {
 
   // Physical check: one tap per option; all required.
   radio.verificacion = radio.verificacion || {};
+  for (const vf of VERIFICACION) if (radio.verificacion[vf.campo]) radio.verificacion[vf.campo] = valorVerif(radio, vf.campo);
   const verifCard = h('section.card', { id: 'verificacion' }, h('h2', {}, 'Verificación del radio'),
     ...VERIFICACION.map((vf) => {
       const grupo = h('div.opciones', { role: 'group', 'data-verif': vf.campo });
-      const pintar = () => grupo.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === radio.verificacion[vf.campo])));
+      const pintar = () => grupo.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.valor === radio.verificacion[vf.campo])));
       for (const op of vf.opciones) {
-        grupo.append(h('button.btn', { type: 'button', onclick: () => { radio.verificacion[vf.campo] = op; pintar(); guardarBorrador(); } }, op));
+        const [color, marca] = MARCA[op];
+        grupo.append(h('button.btn', { type: 'button', 'data-valor': op, 'data-color': color, onclick: () => { radio.verificacion[vf.campo] = op; pintar(); guardarBorrador(); } },
+          h('span.marca', { 'aria-hidden': 'true' }, marca), h('span', {}, op)));
       }
       pintar();
       return h('div.verif', {}, h('div.verif-titulo', {}, vf.etiqueta), grupo);

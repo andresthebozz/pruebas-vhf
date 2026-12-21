@@ -29,7 +29,7 @@ export const ETIQUETAS = {
 };
 
 const TIENE = ['Tiene', 'No tiene'];
-const ESTADO = ['Bueno', 'Regular', 'Deteriorado'];
+const ESTADO = ['Bueno', 'Regular', 'Malo'];
 /** Physical check of each radio (all required): accessories it has, and the state of each part. */
 export const VERIFICACION = [
   { campo: 'tapaConector', etiqueta: 'Tapa del conector de accesorios', corta: 'Tapa conector', opciones: TIENE },
@@ -40,6 +40,14 @@ export const VERIFICACION = [
   { campo: 'perillaVolumen', etiqueta: 'Perilla de volumen', corta: 'Perilla volumen', opciones: ESTADO },
   { campo: 'selectorCanales', etiqueta: 'Selector de canales', corta: 'Selector canales', opciones: ESTADO },
 ];
+
+/** Answer of one check ('' if none). Radios saved before the rename say "Deteriorado": that is "Malo". */
+export function valorVerif(radio, campo) {
+  const x = radio?.verificacion?.[campo] || '';
+  return x === 'Deteriorado' ? 'Malo' : x;
+}
+/** Colour and mark of each option: ✓ green, ✓ yellow, ✓ red, ✗ red. */
+export const MARCA = { Tiene: ['verde', '✓'], 'No tiene': ['rojo', '✗'], Bueno: ['verde', '✓'], Regular: ['amarillo', '✓'], Malo: ['rojo', '✓'] };
 
 /** Labels of the checks not answered yet. */
 export function faltaVerificacion(radio) {

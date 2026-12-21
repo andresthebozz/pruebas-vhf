@@ -2,7 +2,7 @@
 // and Excel (one row per radio + a sheet with the photos).
 import { loadJsPDF, loadExcelJS, blobToDataURL, imageSize } from '../reports/libs.js';
 import { resizeImage } from '../camera.js';
-import { FOTOS_RADIO, ETIQUETAS, VERIFICACION } from './modelo.js';
+import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, valorVerif, MARCA } from './modelo.js';
 
 const BLUE = [11, 87, 208];
 const CAMPOS = FOTOS_RADIO.flatMap((f) => f.campos);
@@ -19,10 +19,20 @@ const fechaCorta = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `$
 /** "name (dd/mm/yyyy)" of a radio's template, or ''. */
 export const textoPlantilla = (p) => (p ? `${p.nombre}${p.subida && fechaCorta(p.subida) ? ` (${fechaCorta(p.subida)})` : ''}` : '');
 
+const COLOR = { verde: [30, 142, 62], amarillo: [224, 168, 0], rojo: [217, 48, 37] };
+/** Draws a ✓ or ✗ in the given colour centred at (cx, cy); Helvetica has no such glyphs. */
+function dibujarMarca(doc, cx, cy, color, marca) {
+  const s = 2.2;
+  doc.setDrawColor(...COLOR[color]); doc.setLineWidth(0.8); doc.setLineCap?.('round');
+  if (marca === '✗') { doc.line(cx - s, cy - s, cx + s, cy + s); doc.line(cx - s, cy + s, cx + s, cy - s); }
+  else { doc.line(cx - s, cy, cx - s * 0.3, cy + s * 0.8); doc.line(cx - s * 0.3, cy + s * 0.8, cx + s * 1.1, cy - s * 0.9); }
+  doc.setLineWidth(0.2); doc.setDrawColor(200, 205, 212);
+}
+
 /** Table rows: header + one row per radio sorted by number: N.º, 13 data, 7 checks, observations, template, 7 photo links (30 columns). */
 export function filasRadios(radios) {
   return [['N.º', ...CAMPOS.map((c) => ETIQUETAS[c]), ...VERIFICACION.map((v) => v.etiqueta), 'Observaciones', 'Plantilla', ...FOTOS_RADIO.map((f) => `Foto ${f.titulo}`)],
-    ...ordenar(radios).map((r) => [String(r.numero), ...CAMPOS.map((c) => r.datos?.[c] || ''), ...VERIFICACION.map((v) => r.verificacion?.[v.campo] || ''),
+    ...ordenar(radios).map((r) => [String(r.numero), ...CAMPOS.map((c) => r.datos?.[c] || ''), ...VERIFICACION.map((v) => valorVerif(r, v.campo)),
       r.observaciones || '', textoPlantilla(r.plantilla), ...FOTOS_RADIO.map((f) => r.enlaces?.[f.uso] || '')])];
 }
 
@@ -127,28 +137,46 @@ export async function pdfRevision({ revision: v, radios, fotos }) {
   for (const r of lista) {
     doc.addPage();
     banda(`Radio ${p2(r.numero)}${r.datos?.usuario ? ' – ' + r.datos.usuario : ''}`, `${v.cliente || ''} – ${v.sitio || ''}`);
-    const pares = [...CAMPOS.map((c) => [ETIQUETAS[c], r.datos?.[c] || '']), ['Plantilla clonada', textoPlantilla(r.plantilla) || 'Sin plantilla']];
+    const pares = [...CAMPOS.map((c) => [ETIQUETAS[c], r.datos?.[c] || '']), ['Plantilla clonada', r.plantilla?.url ? `${textoPlantilla(r.plantilla)}\nAbrir en Drive` : textoPlantilla(r.plantilla) || 'Sin plantilla']];
     const body = [];
+    const iP = pares.length - 1; // the template cell: its row and value column
+    const esPlantilla = (d) => d.section === 'body' && d.row.index === Math.floor(iP / 2) && d.column.index === (iP % 2 ? 3 : 1);
     for (let i = 0; i < pares.length; i += 2) body.push([...pares[i], ...(pares[i + 1] || ['', ''])]);
     doc.autoTable({
       startY: 27, theme: 'grid', body, styles: { fontSize: 9, cellPadding: 1.5 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 1: { cellWidth: (W - 2 * M - 80) / 2 }, 2: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 3: { cellWidth: (W - 2 * M - 80) / 2 } },
       margin: { left: M, right: M },
+      didParseCell: (d) => { // the template's link looks like a link
+        if (r.plantilla?.url && esPlantilla(d)) { d.cell.styles.textColor = BLUE; d.cell.styles.fontStyle = 'bold'; }
+      },
       didDrawCell: (d) => { // the template's name opens its file in Drive
-        if (r.plantilla?.url && d.section === 'body' && d.row.index === body.length - 1 && d.column.index === 1) doc.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { url: r.plantilla.url });
+        if (r.plantilla?.url && esPlantilla(d)) doc.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { url: r.plantilla.url });
       },
     });
-    // Physical check (2 columns) and observations.
-    const ver = VERIFICACION.map((vf) => [vf.etiqueta, r.verificacion?.[vf.campo] || '—']);
-    const vbody = [];
-    for (let i = 0; i < ver.length; i += 2) vbody.push([...ver[i], ...(ver[i + 1] || ['', ''])]);
-    if (r.observaciones) vbody.push([{ content: 'Observaciones', styles: { fontStyle: 'bold', fillColor: [238, 243, 252] } }, { content: r.observaciones, colSpan: 3 }]);
-    const colorEstado = (t) => (t === 'Deteriorado' || t === 'No tiene' ? [200, 40, 40] : t === 'Regular' ? [180, 120, 0] : null);
+    // Physical check: accessories (Tiene / No tiene) and state (Bueno / Regular / Malo), side by side, one mark per row.
+    const y0 = doc.lastAutoTable.finalY + 2;
+    const anchoA = (W - 2 * M - 4) * 0.42;
+    const tabla = (titulo, opciones, items, left, width) => {
+      doc.autoTable({
+        startY: y0, theme: 'grid', tableWidth: width, margin: { left },
+        head: [[titulo, ...opciones]], body: items.map((vf) => [vf.etiqueta, ...opciones.map(() => '')]),
+        styles: { fontSize: 9, cellPadding: 1.6, minCellHeight: 7, valign: 'middle' }, headStyles: { fillColor: BLUE, halign: 'center' },
+        columnStyles: { 0: { fontStyle: 'bold', fillColor: [238, 243, 252], cellWidth: width - opciones.length * 17 }, ...Object.fromEntries(opciones.map((_, i) => [i + 1, { cellWidth: 17 }])) },
+        didParseCell: (d) => { if (d.section === 'head' && d.column.index === 0) d.cell.styles.halign = 'left'; },
+        didDrawCell: (d) => {
+          if (d.section !== 'body' || d.column.index === 0) return;
+          const op = opciones[d.column.index - 1];
+          if (valorVerif(r, items[d.row.index].campo) === op) dibujarMarca(doc, d.cell.x + d.cell.width / 2, d.cell.y + d.cell.height / 2, ...MARCA[op]);
+        },
+      });
+      return doc.lastAutoTable.finalY;
+    };
+    const fin = Math.max(
+      tabla('Accesorios', ['Tiene', 'No tiene'], VERIFICACION.filter((vf) => vf.opciones.length === 2), M, anchoA),
+      tabla('Estado', ['Bueno', 'Regular', 'Malo'], VERIFICACION.filter((vf) => vf.opciones.length === 3), M + anchoA + 4, W - 2 * M - anchoA - 4));
     doc.autoTable({
-      startY: doc.lastAutoTable.finalY + 2, theme: 'grid', head: [[{ content: 'Verificación del radio', colSpan: 4 }]], body: vbody,
-      styles: { fontSize: 9, cellPadding: 1.5 }, headStyles: { fillColor: BLUE },
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 1: { cellWidth: (W - 2 * M - 80) / 2 }, 2: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] }, 3: { cellWidth: (W - 2 * M - 80) / 2 } },
-      didParseCell: (d) => { const c = d.section === 'body' && (d.column.index === 1 || d.column.index === 3) && colorEstado(d.cell.raw); if (c) { d.cell.styles.textColor = c; d.cell.styles.fontStyle = 'bold'; } },
+      startY: fin + 2, theme: 'grid', body: [['Observaciones', r.observaciones || 'Sin observaciones']],
+      styles: { fontSize: 9, cellPadding: 1.5 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40, fillColor: [238, 243, 252] } },
       margin: { left: M, right: M },
     });
     // Photos: 4 + 3 grid, each fitted in its cell with its title below.
