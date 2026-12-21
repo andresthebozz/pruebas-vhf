@@ -4,15 +4,17 @@ const STORES = {
   tests: { keyPath: 'id' },
   points: { keyPath: 'id', index: 'testId' },
   track: { keyPath: 'seq', autoIncrement: true, index: 'testId' },
-  media: { keyPath: 'id', index: 'testId', more: ['visitaId', 'radioId'] },
+  media: { keyPath: 'id', index: 'testId', more: ['visitaId', 'radioId', 'repetidoraId'] },
   settings: { keyPath: 'key' },
   queue: { keyPath: 'id' },
   visitas: { keyPath: 'id' }, // v2: Cámara SDT
   registros: { keyPath: 'key', index: 'tabla' }, // v3: SHEKINAAP records '<tabla>:<id>'
   revisiones: { keyPath: 'id' }, // v4: Mantenimiento de radios
   radios: { keyPath: 'id', index: 'revisionId' },
+  visitasRep: { keyPath: 'id' }, // v5: Mantenimiento de repetidoras
+  repetidoras: { keyPath: 'id', index: 'visitaRepId' },
 };
-const VERSION = 4;
+const VERSION = 5;
 
 let dbPromise = null;
 

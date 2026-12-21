@@ -152,3 +152,50 @@ export async function addPlantilla(radio, file) {
   if (radio.actualizado && radio.confirmado) { await put('radios', radio); await enqueue('radio', radio.id); }
   return rec;
 }
+
+// ---- Mantenimiento de repetidoras ----
+
+export async function saveVisitaRep(v) {
+  v.actualizado = new Date().toISOString();
+  await put('visitasRep', v);
+  await enqueue('visitaRep', v.id);
+  return v;
+}
+
+/** Saves a repeater: required photos, readings of points 1–3, the 3 sections and the confirmed data. */
+export async function saveRepetidora(rep) {
+  const { faltantesRep, faltanLecturas, faltaTramos } = await import('./repetidoras/modelo.js');
+  const faltan = faltantesRep(rep);
+  if (faltan.length) throw new Error(`Faltan fotos: ${faltan.join(', ')}`);
+  const lecturas = faltanLecturas(rep);
+  if (lecturas.length) throw new Error(`Faltan lecturas: ${lecturas.join(', ')}`);
+  const tramos = faltaTramos(rep);
+  if (tramos.length) throw new Error(`Falta el estado de los tramos: ${tramos.join(', ')}`);
+  if (!rep.confirmado) throw new Error('Confirme los datos de la repetidora');
+  rep.actualizado = new Date().toISOString();
+  await put('repetidoras', rep);
+  await enqueue('repetidora', rep.id);
+  for (const id of Object.values(rep.fotos)) {
+    const m = await get('media', id);
+    if (m && !m.marcar && !m.uploaded) await enqueue('media', id);
+  }
+  return rep;
+}
+
+/** Raw photo of a repeater (marcador.js stamps it and then queues it). */
+export async function addFotoRep(rep, uso, blob, marcar) {
+  ultimoCreado = Math.max(Date.now(), ultimoCreado + 1);
+  const rec = { id: uuid(), visitaRepId: rep.visitaRepId, repetidoraId: rep.id, repetidoraNumero: rep.numero, uso, testId: null, pointId: null, kind: 'foto', name: `REP_${p2r(rep.numero)}_${uso}.jpg`, mime: blob.type || 'image/jpeg', blob, uploaded: false, creado: ultimoCreado, marcar };
+  await put('media', rec);
+  return rec;
+}
+
+/** Template (codeplug) of a repeater; queued right away. */
+export async function addPlantillaRep(rep, file) {
+  const rec = { id: uuid(), visitaRepId: rep.visitaRepId, repetidoraId: rep.id, repetidoraNumero: rep.numero, uso: 'plantilla', testId: null, pointId: null, kind: 'plantilla', name: file.name || 'plantilla', mime: file.type || 'application/octet-stream', blob: file, uploaded: false, creado: Date.now() };
+  await put('media', rec);
+  await enqueue('media', rec.id);
+  rep.plantilla = { mediaId: rec.id, nombre: rec.name, subida: new Date().toISOString() };
+  if (rep.actualizado && rep.confirmado) { await put('repetidoras', rep); await enqueue('repetidora', rep.id); }
+  return rec;
+}
