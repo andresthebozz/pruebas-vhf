@@ -40,6 +40,19 @@ var HEADERS = {
     'Modelo', 'S/N', 'Activo fijo', 'Parte batería', 'S/N batería', 'Plantilla', 'Actualizado', 'Datos (JSON)',
     // Added 2026-12-20 after the JSON column (sheets already created keep their columns in place):
     'Tapa conector', 'Clip cinturón', 'Pantalla', 'Teclado', 'Antena', 'Perilla volumen', 'Selector canales', 'Observaciones'],
+  // Mantenimiento de repetidoras: una visita con una o varias repetidoras.
+  'Visitas repetidoras': ['ID', 'Fecha', 'Cliente', 'Sitio', 'Técnico', 'Repetidoras', 'Carpeta', 'Actualizado', 'Datos (JSON)'],
+  Repetidoras: (function () {
+    var h = ['ID', 'Visita ID', 'N.º', 'Modelo', 'S/N', 'Firmware', 'Codeplug', 'Frec. TX', 'Frec. RX', 'Potencia programada', 'Elemento vatímetro', 'Voltaje fuente'];
+    for (var n = 0; n <= 3; n++) h.push('P' + n + ' directa (W)', 'P' + n + ' reflejada (W)', 'P' + n + ' ROE', 'P' + n + ' estado');
+    h.push('Pérdida 1-2 (dB)', 'Pérdida 2-3 (dB)');
+    for (var t = 1; t <= 3; t++) {
+      h.push('T' + t + ' cable', 'T' + t + ' conectores');
+      if (t === 3) h.push('T3 impermeabilizado');
+      h.push('T' + t + ' acción', 'T' + t + ' nota');
+    }
+    return h.concat(['Observaciones', 'Plantilla', 'Actualizado', 'Datos (JSON)']);
+  })(),
   // SHEKINAAP: cada registro guarda columnas legibles y al final 'Datos (JSON)' (lo que lee la app).
   Usuarios: ['ID', 'Nombre', 'Correo', 'Roles', 'Salario', 'Activo', 'Código', 'Actualizado', 'Datos (JSON)'],
   Parametros: ['ID', 'Nombre', 'Valor', 'Activo', 'Actualizado', 'Datos (JSON)'],
@@ -156,6 +169,10 @@ function dispatch_(b, user) {
     case 'getRevisiones': return getRevisiones_();
     case 'getRevision': return getRevision_(b.id);
     case 'trashMedia': return trashMedia_(b);
+    case 'upsertVisitaRep': return upsertVisitaRep_(b.visita);
+    case 'upsertRepetidora': return upsertRepetidora_(b.repetidora);
+    case 'getVisitasRep': return getVisitasRep_();
+    case 'getVisitaRep': return getVisitaRep_(b.id);
     default: throw new Error('Acción desconocida: ' + b.action);
   }
 }
@@ -594,6 +611,11 @@ function startUpload_(b) {
     if (!revision) throw new Error('La revisión aún no está en el servidor');
     folder = radioFolder_(revision, b.radioNumero);
     if (b.kind === 'plantilla') folder = child_(folder, 'Plantilla');
+  } else if (b.visitaRepId) {
+    var vrep = findVisitaRep_(b.visitaRepId);
+    if (!vrep) throw new Error('La visita aún no está en el servidor');
+    folder = repetidoraFolder_(vrep, b.repetidoraNumero);
+    if (b.kind === 'plantilla') folder = child_(folder, 'Plantilla');
   } else if (b.visitaId) {
     var visita = findVisita_(b.visitaId);
     if (!visita) throw new Error('La visita aún no está en el servidor');
@@ -624,14 +646,14 @@ function startUpload_(b) {
 }
 
 // A photo replaced in the app: its Drive file goes to the trash (Drive deletes it after 30 days)
-// and its row leaves "Archivos". Only maintenance files (RV:) can be removed, and the Drive ID
+// and its row leaves "Archivos". Only maintenance files (RV: radios, RP: repetidoras) can be removed, and the Drive ID
 // comes from the sheet, never from the request.
 function trashMedia_(b) {
   return withLock_(function () {
     var r = rows_('Archivos');
     for (var i = 0; i < r.length; i++) {
       if (String(r[i][0]) !== String(b.mediaId)) continue;
-      if (String(r[i][1]).indexOf('RV:') !== 0) return { ok: false, error: 'Solo se pueden reemplazar fotos de mantenimiento' };
+      if (!/^(RV|RP):/.test(String(r[i][1]))) return { ok: false, error: 'Solo se pueden reemplazar fotos de mantenimiento' };
       try { DriveApp.getFileById(String(r[i][5])).setTrashed(true); } catch (e) { /* already gone */ }
       sheet_('Archivos').deleteRow(i + 2);
       return { ok: true, borrado: true };
@@ -645,12 +667,18 @@ function finishUpload_(b) {
     var file = DriveApp.getFileById(b.driveId);
     if (prop_('COMPARTIR_ENLACE') === 'true') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     var url = fileUrl_(b.driveId);
-    var owner = b.owner ? b.owner.tabla + ':' + b.owner.id : b.visitaId ? 'V:' + b.visitaId : b.revisionId ? 'RV:' + b.revisionId : b.testId;
-    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, owner, b.pointId || b.radioId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
+    var owner = b.owner ? b.owner.tabla + ':' + b.owner.id : b.visitaId ? 'V:' + b.visitaId : b.revisionId ? 'RV:' + b.revisionId : b.visitaRepId ? 'RP:' + b.visitaRepId : b.testId;
+    upsertRow_(sheet_('Archivos'), b.mediaId, [b.mediaId, owner, b.pointId || b.radioId || b.repetidoraId || '', b.kind || '', b.name || file.getName(), b.driveId, url, new Date()]);
     if (b.radioId && b.kind === 'plantilla') {
       var rr = rows_('Radios');
       for (var k = 0; k < rr.length; k++) {
         if (String(rr[k][0]) === String(b.radioId)) { sheet_('Radios').getRange(k + 2, HEADERS.Radios.indexOf('Plantilla') + 1).setValue(url); break; }
+      }
+    }
+    if (b.repetidoraId && b.kind === 'plantilla') {
+      var rp = rows_('Repetidoras');
+      for (var q = 0; q < rp.length; q++) {
+        if (String(rp[q][0]) === String(b.repetidoraId)) { sheet_('Repetidoras').getRange(q + 2, HEADERS.Repetidoras.indexOf('Plantilla') + 1).setValue(url); break; }
       }
     }
     if (b.pointId) {
@@ -782,4 +810,126 @@ function getRevision_(id) {
   var archivos = rows_('Archivos').filter(function (r) { return String(r[1]) === 'RV:' + id; })
     .map(function (r) { return { mediaId: r[0], radioId: r[2], kind: r[3], name: r[4], driveId: r[5], url: r[6], fecha: r[7] instanceof Date ? r[7].toISOString() : r[7] }; });
   return { ok: true, revision: revision, radios: radios, archivos: archivos, folderUrl: revisionFolder_(revision).getUrl() };
+}
+
+
+// ---------- SHEKINAAP: Mantenimiento de repetidoras ----------
+
+var VREP_ = 'Visitas repetidoras';
+var REP_JSON_ = HEADERS.Repetidoras.indexOf('Datos (JSON)');
+var LIMITES_ROE_ = { bueno: 1.3, regular: 1.5 }; // same as app/js/repetidoras/modelo.js
+
+function findVisitaRep_(id) {
+  var r = rows_(VREP_);
+  for (var i = 0; i < r.length; i++) if (String(r[i][0]) === String(id)) return JSON.parse(r[i][HEADERS[VREP_].length - 1]);
+  return null;
+}
+
+/** SHEKINAAP/SDT/Mantenimiento de repetidoras/<fecha> <cliente> - <sitio> */
+function visitaRepFolder_(v) {
+  var props = PropertiesService.getScriptProperties();
+  var key = 'FOLDER_RP_' + v.id;
+  var id = props.getProperty(key);
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recreate */ } }
+  var base = child_(child_(shkRoot_(), 'SDT'), 'Mantenimiento de repetidoras');
+  var f = child_(base, v.fecha + ' ' + (v.cliente || 'Sin cliente') + ' - ' + (v.sitio || 'Sin sitio'));
+  props.setProperty(key, f.getId());
+  return f;
+}
+
+function repetidoraFolder_(v, numero) {
+  var n = Number(numero) || 0;
+  return child_(visitaRepFolder_(v), 'Repetidora ' + (n < 10 ? '0' + n : String(n)));
+}
+
+function upsertVisitaRep_(v) {
+  return withLock_(function () {
+    var folder = visitaRepFolder_(v);
+    var n = rows_('Repetidoras').filter(function (r) { return String(r[1]) === String(v.id); }).length;
+    upsertRow_(sheet_(VREP_), v.id, [v.id, v.fecha || '', v.cliente || '', v.sitio || '', v.tecnico || '', n, folder.getUrl(), new Date(), JSON.stringify(v)]);
+    return { ok: true };
+  });
+}
+
+/** Watts typed in the app ("25,5") → number, or null. */
+function watts_(s) {
+  var t = String(s == null ? '' : s).trim().replace(',', '.');
+  if (!t) return null;
+  var n = Number(t);
+  return isFinite(n) ? n : null;
+}
+
+/** {roe, estado} as text for the sheet: '1.50' / '∞' / '' and Bueno / Regular / Malo / ''. */
+function roe_(pd, pr) {
+  if (!(pd > 0) || pr == null || !(pr >= 0)) return { roe: '', estado: '' };
+  if (pr >= pd) return { roe: '∞', estado: 'Malo' };
+  var g = Math.sqrt(pr / pd);
+  var v = (1 + g) / (1 - g);
+  return { roe: v.toFixed(2), estado: v <= LIMITES_ROE_.bueno ? 'Bueno' : v <= LIMITES_ROE_.regular ? 'Regular' : 'Malo' };
+}
+
+function perdida_(a, b) {
+  return a > 0 && b > 0 ? (10 * Math.log10(a / b)).toFixed(2) : '';
+}
+
+function upsertRepetidora_(r) {
+  return withLock_(function () {
+    var d = r.datos || {};
+    var prev = rows_('Repetidoras').filter(function (x) { return String(x[0]) === String(r.id); })[0];
+    var plantilla = prev ? prev[HEADERS.Repetidoras.indexOf('Plantilla')] : '';
+    if (prev && !r.plantilla) { // saved again without the template uploaded from another device
+      try { var antes = JSON.parse(prev[REP_JSON_]); if (antes && antes.plantilla) r.plantilla = antes.plantilla; } catch (e) {}
+    }
+    if (!plantilla) {
+      var a = rows_('Archivos').filter(function (x) { return String(x[2]) === String(r.id) && x[3] === 'plantilla'; }).pop();
+      if (a) plantilla = a[6];
+    }
+    var row = [r.id, r.visitaRepId, r.numero, d.modelo || '', d.serie || '', d.firmware || '', d.codeplug || '', d.frecTx || '', d.frecRx || '',
+      d.potenciaProg || '', d.elementoVatimetro || '', d.voltajeFuente || ''];
+    var pd = [];
+    for (var n = 0; n <= 3; n++) {
+      var l = (r.lecturas || {})['p' + n] || {};
+      var a1 = watts_(l.pd), a2 = watts_(l.pr);
+      pd[n] = a1;
+      var c = roe_(a1, a2);
+      row.push(a1 == null ? '' : a1, a2 == null ? '' : a2, c.roe, c.estado);
+    }
+    row.push(perdida_(pd[1], pd[2]), perdida_(pd[2], pd[3]));
+    for (var t = 1; t <= 3; t++) {
+      var tr = (r.tramos || {})[t] || {};
+      row.push(tr.cable || '', tr.conectores || '');
+      if (t === 3) row.push(tr.impermeabilizado || '');
+      row.push(tr.accion || '', tr.accion === 'Cambiar' ? (tr.nota || '') : '');
+    }
+    row.push(r.observaciones || '', plantilla || '', new Date(), JSON.stringify(r));
+    upsertRow_(sheet_('Repetidoras'), r.id, row);
+    var vr = rows_(VREP_);
+    for (var i = 0; i < vr.length; i++) {
+      if (String(vr[i][0]) === String(r.visitaRepId)) {
+        var k = rows_('Repetidoras').filter(function (x) { return String(x[1]) === String(r.visitaRepId); }).length;
+        sheet_(VREP_).getRange(i + 2, HEADERS[VREP_].indexOf('Repetidoras') + 1).setValue(k);
+        break;
+      }
+    }
+    return { ok: true };
+  });
+}
+
+function getVisitasRep_() {
+  var list = rows_(VREP_).map(function (r) {
+    var v = JSON.parse(r[HEADERS[VREP_].length - 1]);
+    return { id: v.id, fecha: v.fecha, cliente: v.cliente, sitio: v.sitio, tecnico: v.tecnico, repetidoras: r[5], carpeta: r[6] };
+  });
+  list.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+  return { ok: true, visitas: list };
+}
+
+function getVisitaRep_(id) {
+  var visita = findVisitaRep_(id);
+  if (!visita) throw new Error('Visita no encontrada');
+  var repetidoras = rows_('Repetidoras').filter(function (r) { return String(r[1]) === String(id); })
+    .map(function (r) { return JSON.parse(r[REP_JSON_]); });
+  var archivos = rows_('Archivos').filter(function (r) { return String(r[1]) === 'RP:' + id; })
+    .map(function (r) { return { mediaId: r[0], repetidoraId: r[2], kind: r[3], name: r[4], driveId: r[5], url: r[6], fecha: r[7] instanceof Date ? r[7].toISOString() : r[7] }; });
+  return { ok: true, visita: visita, repetidoras: repetidoras, archivos: archivos, folderUrl: visitaRepFolder_(visita).getUrl() };
 }
