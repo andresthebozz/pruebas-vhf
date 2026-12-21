@@ -13,6 +13,7 @@ import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { startTrack } from '../gps.js';
 import { syncSoon } from '../sync.js';
+import { markPending } from './pointForm.js';
 
 const GPS_FRESCO_MS = 2 * 60000;
 const p2 = (n) => String(n).padStart(2, '0');
@@ -26,6 +27,24 @@ function miniatura(rec) {
   return h('figure', {},
     h('img', { src: url, alt: rec.name, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
     h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
+}
+
+/** Puts what was read from a photo into the empty fields (in yellow, with one "✓ Datos correctos" button). Returns how many were filled. */
+export function aplicarLecturaRep(datos, { inputs, rep, desconfirmar, caja }) {
+  const llenos = [];
+  for (const [c, val] of Object.entries(datos)) {
+    if (!inputs[c] || inputs[c].value.trim()) continue;
+    markPending(inputs[c], val, { boton: false });
+    rep.datos[c] = val;
+    llenos.push(inputs[c]);
+  }
+  if (llenos.length) desconfirmar();
+  if (llenos.length && caja) {
+    caja.querySelector(':scope > button.confirmar')?.remove();
+    const btn = h('button.btn.confirmar', { type: 'button', onclick: () => { llenos.forEach((i) => i.classList.remove('pendiente')); btn.remove(); } }, '✓ Datos correctos');
+    caja.append(btn);
+  }
+  return llenos.length;
 }
 
 /** One-tap option buttons with coloured marks (same look as the radio check). */
@@ -61,6 +80,8 @@ export async function mount(el, { id, rid }) {
 
   // ---- photos ----
   const cajas = {};
+  const inputs = {};
+  const avisos = {};
   const titulos = Object.fromEntries(FOTOS_REP.map((f) => [f.uso, f]));
   const slotFoto = (uso, etiqueta) => {
     const f = titulos[uso];
@@ -80,16 +101,30 @@ export async function mount(el, { id, rid }) {
       caja.replaceChildren(miniatura(rec));
       btnTomar.textContent = '📷 Cambiar foto';
       procesarPendientes();
+      if (!f.campos?.length) return;
+      const aviso = avisos[uso];
+      aviso.textContent = 'Leyendo los datos de la foto…';
+      try {
+        const { leerFotoRep } = await import('../repetidoras/leer.js');
+        const datos = await leerFotoRep(uso, file);
+        const n = aplicarLecturaRep(datos, { inputs, rep, desconfirmar, caja: aviso.parentElement });
+        await guardarBorrador();
+        aviso.textContent = n ? 'Revise los datos en amarillo y toque “✓ Datos correctos”.' : Object.keys(datos).length ? '' : 'No se pudo leer: escríbalos.';
+      } catch {
+        aviso.textContent = 'No se pudo leer: escríbalos.';
+      }
     };
     const btnTomar = h('button.btn.primary', { type: 'button', onclick: () => tomar(false) }, rep.fotos[uso] ? '📷 Cambiar foto' : '📷 Tomar foto');
+    avisos[uso] = h('div.muted', {});
     return h('div.slot-foto', { 'data-uso': uso },
       h('div.verif-titulo', {}, `${etiqueta || f.titulo}${f.obligatoria ? '' : ' (opcional)'}`),
-      caja,
+      caja, avisos[uso],
       h('div.row', {}, btnTomar, h('button.btn', { type: 'button', onclick: () => tomar(true) }, 'Galería')));
   };
 
   const campo = (c) => {
     const i = h('input', { type: 'text', value: rep.datos[c] || '', 'data-campo': c, autocomplete: 'off', spellcheck: false, inputmode: DATOS_TECNICOS.includes(c) || c === 'voltajeFuente' ? 'decimal' : 'text' });
+    inputs[c] = i;
     i.addEventListener('input', () => { rep.datos[c] = i.value.trim(); desconfirmar(); guardarBorrador(); });
     return field(ETIQUETAS_REP[c], i);
   };
