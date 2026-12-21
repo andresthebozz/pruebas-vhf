@@ -10,6 +10,7 @@ const SHELL = [
   'js/ui/components.js', 'js/ui/espacios.js', 'js/ui/sdt.js', 'js/ui/camara.js', 'js/ui/fotos.js', 'js/ui/jornada.js', 'js/ui/liquidacion.js', 'js/ui/inventario.js', 'js/ui/home.js', 'js/ui/settings.js', 'js/ui/testForm.js', 'js/ui/run.js',
   'js/ui/pointForm.js', 'js/ui/guard.js', 'js/ui/radios.js', 'js/ui/radioForm.js', 'js/ui/radiosInforme.js',
   'js/radios/modelo.js', 'js/radios/leer.js', 'js/radios/leerFoto.js', 'js/radios/informe.js',
+  'js/ui/repetidoras.js', 'js/ui/repetidoraForm.js', 'js/ui/repetidorasInforme.js', 'js/repetidoras/modelo.js', 'js/repetidoras/informe.js',
   'js/ui/finish.js', 'js/ui/reports.js', 'js/ui/pointMedia.js', 'js/ui/pointOcr.js', 'js/ui/gpxImport.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png',
