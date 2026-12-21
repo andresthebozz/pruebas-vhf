@@ -155,6 +155,7 @@ function dispatch_(b, user) {
     case 'upsertRadio': return upsertRadio_(b.radio);
     case 'getRevisiones': return getRevisiones_();
     case 'getRevision': return getRevision_(b.id);
+    case 'trashMedia': return trashMedia_(b);
     default: throw new Error('Acción desconocida: ' + b.action);
   }
 }
@@ -620,6 +621,23 @@ function startUpload_(b) {
   var loc = res.getHeaders()['Location'] || res.getHeaders()['location'];
   if (!loc) throw new Error('Drive no creó la sesión de subida (' + res.getResponseCode() + ')');
   return { ok: true, uploadUrl: loc };
+}
+
+// A photo replaced in the app: its Drive file goes to the trash (Drive deletes it after 30 days)
+// and its row leaves "Archivos". Only maintenance files (RV:) can be removed, and the Drive ID
+// comes from the sheet, never from the request.
+function trashMedia_(b) {
+  return withLock_(function () {
+    var r = rows_('Archivos');
+    for (var i = 0; i < r.length; i++) {
+      if (String(r[i][0]) !== String(b.mediaId)) continue;
+      if (String(r[i][1]).indexOf('RV:') !== 0) return { ok: false, error: 'Solo se pueden reemplazar fotos de mantenimiento' };
+      try { DriveApp.getFileById(String(r[i][5])).setTrashed(true); } catch (e) { /* already gone */ }
+      sheet_('Archivos').deleteRow(i + 2);
+      return { ok: true, borrado: true };
+    }
+    return { ok: true, borrado: false };
+  });
 }
 
 function finishUpload_(b) {

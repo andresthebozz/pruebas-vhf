@@ -1,5 +1,5 @@
 // App-level data operations: save + enqueue for upload, saved repeater zones.
-import { put, get, getSetting, setSetting, byIndex } from './db.js';
+import { put, get, del, getSetting, setSetting, byIndex } from './db.js';
 import { uuid } from './model.js';
 
 /** Adds an item to the upload queue (one entry per kind+ref; re-enqueue resets the error). */
@@ -133,6 +133,13 @@ export async function addFotoRadio(radio, uso, blob, marcar) {
   const rec = { id: uuid(), revisionId: radio.revisionId, radioId: radio.id, radioNumero: radio.numero, uso, testId: null, pointId: null, kind: 'foto', name: `RADIO_${p2r(radio.numero)}_${uso}.jpg`, mime: blob.type || 'image/jpeg', blob, uploaded: false, creado: ultimoCreado, marcar };
   await put('media', rec);
   return rec;
+}
+
+/** A photo replaced by a new one: if it never reached Drive it is just dropped; otherwise it goes to Drive's trash. */
+export async function quitarFotoAnterior(anterior) {
+  if (!anterior) return;
+  if (!anterior.uploaded && !anterior.driveId) { await del('media', anterior.id); await del('queue', `media:${anterior.id}`); return; }
+  await enqueue('trash', anterior.id);
 }
 
 /** Cloned template of a radio (any file); it is queued right away and the radio records it. */

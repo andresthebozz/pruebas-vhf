@@ -3,7 +3,7 @@
 import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
 import { get, put, del } from '../db.js';
 import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, valorVerif, MARCA, ponerFoto, faltantesRadio, faltaVerificacion, camposVacios, avisoBateria } from '../radios/modelo.js';
-import { addFotoRadio, addPlantilla, saveRadio } from '../store.js';
+import { addFotoRadio, addPlantilla, saveRadio, quitarFotoAnterior } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { startTrack } from '../gps.js';
@@ -77,7 +77,7 @@ export async function mount(el, { id, rid }) {
       const rec = await addFotoRadio(radio, f.uso, file, { fecha: fecha.toISOString(), loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Radio ${p2(radio.numero)} · ${f.titulo}`] });
       ponerFoto(radio, f.uso, rec.id);
       confirmar.checked = false;
-      if (anterior && !anterior.uploaded) { await del('media', anterior.id); await del('queue', `media:${anterior.id}`); }
+      await quitarFotoAnterior(anterior);
       await guardarBorrador();
       caja.replaceChildren(miniatura(rec));
       procesarPendientes();

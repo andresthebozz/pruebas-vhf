@@ -3,7 +3,7 @@
 import { get, put, del, all, byTest, getSetting, setSetting } from './db.js';
 
 export const CHUNK = 5 * 1024 * 1024; // multiple of 256 KiB, as Drive requires
-const ORDER = { visita: 0, reg: 0, test: 0, revision: 0, point: 1, radio: 1, track: 2, media: 3 };
+const ORDER = { visita: 0, reg: 0, test: 0, revision: 0, point: 1, radio: 1, track: 2, media: 3, trash: 4 };
 
 export async function pendingCount() {
   return (await all('queue')).length;
@@ -113,10 +113,18 @@ async function process(item, fetchImpl, onProgress) {
   } else if (item.kind === 'media') {
     const rec = await get('media', item.refId);
     if (rec && !rec.uploaded) await uploadMedia(rec, fetchImpl, onProgress);
+  } else if (item.kind === 'trash') { // a replaced photo: finish it if it was half-way, then send it to Drive's trash
+    const rec = await get('media', item.refId);
+    if (rec) {
+      if (!rec.uploaded && rec.driveId) await uploadMedia(rec, fetchImpl, onProgress);
+      if (rec.uploaded) await api('trashMedia', { mediaId: rec.id }, fetchImpl);
+      await del('queue', `media:${rec.id}`);
+      await del('media', rec.id);
+    }
   }
 }
 
-const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido', visita: 'Visita', reg: 'Registro', revision: 'Mantenimiento de radios', radio: 'Radio' };
+const LABEL = { test: 'Datos de la prueba', point: 'Punto', track: 'Recorrido', visita: 'Visita', reg: 'Registro', revision: 'Mantenimiento de radios', radio: 'Radio', trash: 'Foto reemplazada' };
 
 async function itemName(item) {
   if (item.kind === 'media') return (await get('media', item.refId))?.name || 'Archivo';
