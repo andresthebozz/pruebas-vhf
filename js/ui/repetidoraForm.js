@@ -1,0 +1,227 @@
+// One repeater of a Mantenimiento de repetidoras visit: equipment photos and data, power tests by
+// point (forward/reflected with SWR traffic light and loss), state of the 3 cable sections,
+// optional photos, observations and template.
+import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
+import { get, put } from '../db.js';
+import {
+  FOTOS_REP, ETIQUETAS_REP, DATOS_TECNICOS, PUNTOS, TRAMOS, ESTADO, ACCION,
+  ponerFotoRep, faltantesRep, faltanLecturas, faltaTramos, lecturaPunto, calcPunto, semaforoRoe, perdidaDb, textoRoe,
+} from '../repetidoras/modelo.js';
+import { MARCA } from '../radios/modelo.js';
+import { addFotoRep, addPlantillaRep, saveRepetidora, quitarFotoAnterior } from '../store.js';
+import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
+import { procesarPendientes, onFotoLista } from '../marcador.js';
+import { startTrack } from '../gps.js';
+import { syncSoon } from '../sync.js';
+
+const GPS_FRESCO_MS = 2 * 60000;
+const p2 = (n) => String(n).padStart(2, '0');
+const COLOR_SEMAFORO = { Bueno: 'verde', Regular: 'amarillo', Malo: 'rojo' };
+const num = (x, d = 1) => x.toLocaleString('es-CO', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+function miniatura(rec) {
+  if (!rec) return h('div.falta-foto', {}, 'Falta la foto');
+  if (!rec.blob) return h('a.muted', { href: rec.url, target: '_blank', rel: 'noopener' }, 'En Drive ✓ (ver)');
+  const url = URL.createObjectURL(rec.blob);
+  return h('figure', {},
+    h('img', { src: url, alt: rec.name, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
+    h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
+}
+
+/** One-tap option buttons with coloured marks (same look as the radio check). */
+function opciones(valores, actual, alElegir, attrs = {}) {
+  const grupo = h('div.opciones', { role: 'group', ...attrs });
+  const pintar = (v) => grupo.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.valor === v)));
+  for (const op of valores) {
+    const [color, marca] = MARCA[op];
+    grupo.append(h('button.btn', { type: 'button', 'data-valor': op, 'data-color': color, onclick: () => { pintar(op); alElegir(op); } },
+      h('span.marca', { 'aria-hidden': 'true' }, marca), h('span', {}, op)));
+  }
+  pintar(actual);
+  return grupo;
+}
+
+export async function mount(el, { id, rid }) {
+  const v = await get('visitasRep', id);
+  const rep = await get('repetidoras', rid);
+  const volver = `#/sdt/repetidoras/${id}`;
+  if (!v || !rep) { location.hash = v ? volver : '#/sdt/repetidoras'; return; }
+  setTitle(`Repetidora ${p2(rep.numero)}`, volver);
+  rep.datos = rep.datos || {};
+  rep.lecturas = rep.lecturas || { p0: {}, p1: {}, p2: {}, p3: {} };
+  rep.tramos = rep.tramos || { 1: {}, 2: {}, 3: {} };
+
+  const confirmar = h('input', { type: 'checkbox', checked: !!rep.confirmado, 'data-confirmar': '' });
+  const guardarBorrador = () => put('repetidoras', rep);
+  const desconfirmar = () => { rep.confirmado = false; confirmar.checked = false; };
+
+  // GPS on while this screen is open, for the SDT stamp of each photo.
+  let ultimo = null;
+  const stopGps = startTrack((fix) => { ultimo = fix; }, { minMeters: 0, minMs: 0, onError: () => {} });
+
+  // ---- photos ----
+  const cajas = {};
+  const titulos = Object.fromEntries(FOTOS_REP.map((f) => [f.uso, f]));
+  const slotFoto = (uso, etiqueta) => {
+    const f = titulos[uso];
+    const caja = h('div.thumbs', {});
+    cajas[uso] = caja;
+    const tomar = async (desdeGaleria) => {
+      const file = desdeGaleria ? (await pickFromGallery()).find((x) => x.type.startsWith('image/')) : await capturePhoto();
+      if (!file) return;
+      const fecha = new Date();
+      const loc = ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null;
+      const anterior = rep.fotos[uso] && (await get('media', rep.fotos[uso]));
+      const rec = await addFotoRep(rep, uso, file, { fecha: fecha.toISOString(), loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Repetidora ${p2(rep.numero)} · ${f.titulo}`] });
+      ponerFotoRep(rep, uso, rec.id);
+      confirmar.checked = false;
+      await quitarFotoAnterior(anterior);
+      await guardarBorrador();
+      caja.replaceChildren(miniatura(rec));
+      btnTomar.textContent = '📷 Cambiar foto';
+      procesarPendientes();
+    };
+    const btnTomar = h('button.btn.primary', { type: 'button', onclick: () => tomar(false) }, rep.fotos[uso] ? '📷 Cambiar foto' : '📷 Tomar foto');
+    return h('div.slot-foto', { 'data-uso': uso },
+      h('div.verif-titulo', {}, `${etiqueta || f.titulo}${f.obligatoria ? '' : ' (opcional)'}`),
+      caja,
+      h('div.row', {}, btnTomar, h('button.btn', { type: 'button', onclick: () => tomar(true) }, 'Galería')));
+  };
+
+  const campo = (c) => {
+    const i = h('input', { type: 'text', value: rep.datos[c] || '', 'data-campo': c, autocomplete: 'off', spellcheck: false, inputmode: DATOS_TECNICOS.includes(c) || c === 'voltajeFuente' ? 'decimal' : 'text' });
+    i.addEventListener('input', () => { rep.datos[c] = i.value.trim(); desconfirmar(); guardarBorrador(); });
+    return field(ETIQUETAS_REP[c], i);
+  };
+
+  const equipo = h('section.card', {}, h('h2', {}, 'Equipo'),
+    ...FOTOS_REP.filter((f) => f.grupo === 'equipo').map((f) => h('div.bloque-foto', {}, slotFoto(f.uso), ...f.campos.map(campo))));
+  const tecnicos = h('section.card', {}, h('h2', {}, 'Datos técnicos'), ...DATOS_TECNICOS.map(campo));
+
+  // ---- power tests ----
+  const resultados = {};
+  const pintarResultado = (n) => {
+    const out = resultados[n];
+    const { pd, pr } = lecturaPunto(rep, n);
+    const { roe, pct } = calcPunto(pd, pr);
+    const est = semaforoRoe(roe);
+    const partes = [];
+    if (roe != null) partes.push(h('span', {}, `ROE ${textoRoe(roe)} · ${num(pct)} % reflejada `), h(`span.semaforo.${COLOR_SEMAFORO[est]}`, {}, est));
+    else partes.push(h('span.muted', {}, 'Escriba directa y reflejada para calcular la ROE'));
+    if (n >= 2) {
+      const prev = lecturaPunto(rep, n - 1).pd;
+      const db = perdidaDb(prev, pd);
+      partes.push(h('div.muted', {}, `Pérdida desde el punto ${n - 1}: ${db == null ? '—' : `${num(db, 2)} dB`}`));
+    }
+    out.replaceChildren(...partes);
+  };
+  const lectura = (n, tipo, etiqueta) => {
+    const i = h('input', { type: 'text', inputmode: 'decimal', value: rep.lecturas[`p${n}`]?.[tipo] || '', 'data-lectura': `p${n}.${tipo}`, autocomplete: 'off', placeholder: 'W' });
+    i.addEventListener('input', () => {
+      rep.lecturas[`p${n}`] = { ...(rep.lecturas[`p${n}`] || {}), [tipo]: i.value.trim() };
+      pintarResultado(n);
+      if (n < 3) pintarResultado(n + 1); // the next point's loss depends on this forward power
+      guardarBorrador();
+    });
+    return field(etiqueta, i);
+  };
+  const pruebas = h('section.card', {}, h('h2', {}, 'Pruebas de potencia'),
+    h('p.muted', {}, 'Mida en cada conexión la directa y la reflejada (en W) y tome la foto del vatímetro en cada una.'),
+    ...PUNTOS.map((p) => {
+      resultados[p.n] = h('div.resultado', { 'data-resultado': `p${p.n}` });
+      return h('div.punto', { 'data-punto': p.n },
+        h('h3', {}, `Punto ${p.n} · ${p.nombre}${p.obligatorio ? '' : ' (opcional)'}`),
+        h('div.row', {},
+          h('div.grow', {}, slotFoto(`p${p.n}d`, 'Directa'), lectura(p.n, 'pd', 'Directa (W)')),
+          h('div.grow', {}, slotFoto(`p${p.n}r`, 'Reflejada'), lectura(p.n, 'pr', 'Reflejada (W)'))),
+        resultados[p.n]);
+    }));
+
+  // ---- cable sections ----
+  const tramosCard = h('section.card', { id: 'tramos' }, h('h2', {}, 'Estado de los tramos'),
+    ...TRAMOS.map((t) => {
+      const estado = rep.tramos[t.n] = rep.tramos[t.n] || {};
+      const nota = h('input', { type: 'text', value: estado.nota || '', 'data-nota': t.n, autocomplete: 'off', placeholder: 'Ej.: jumper LMR-400 de 1 m, conector N macho' });
+      nota.addEventListener('input', () => { estado.nota = nota.value; guardarBorrador(); });
+      const cajaNota = h('div', { hidden: estado.accion !== 'Cambiar' }, field('¿Qué hay que cambiar? *', nota));
+      return h('div.tramo', {},
+        h('h3', {}, `Tramo ${t.n} · ${t.nombre}`),
+        ...t.items.map((it) => h('div.verif', {}, h('div.verif-titulo', {}, it.etiqueta),
+          opciones(ESTADO, estado[it.campo], (op) => { estado[it.campo] = op; guardarBorrador(); }, { 'data-tramo': `${t.n}.${it.campo}` }))),
+        h('div.verif', {}, h('div.verif-titulo', {}, 'Acción'),
+          opciones(ACCION, estado.accion, (op) => { estado.accion = op; cajaNota.hidden = op !== 'Cambiar'; guardarBorrador(); if (op === 'Cambiar') nota.focus(); }, { 'data-tramo': `${t.n}.accion` })),
+        cajaNota);
+    }));
+
+  const opcionales = h('section.card', {}, h('h2', {}, 'Fotos opcionales'), ...FOTOS_REP.filter((f) => f.grupo === 'opcional').map((f) => slotFoto(f.uso)));
+
+  const observaciones = h('textarea', { rows: 3, 'data-observaciones': '', placeholder: 'Ej.: se reapretó el conector del duplexor…' }, rep.observaciones || '');
+  observaciones.addEventListener('input', () => { rep.observaciones = observaciones.value; guardarBorrador(); });
+
+  const plantillaInfo = h('div.muted', {});
+  const pintarPlantilla = () => {
+    const p = rep.plantilla;
+    plantillaInfo.textContent = p ? `${p.nombre} · subida el ${new Date(p.subida).toLocaleString('es-CO')}` : 'Sin plantilla todavía. Puede subirla después desde el computador.';
+  };
+  const subirPlantilla = async (ev) => {
+    const file = await pickAnyFile();
+    if (!file) return;
+    await addPlantillaRep(rep, file);
+    await guardarBorrador();
+    pintarPlantilla();
+    ev.target.textContent = 'Cambiar plantilla';
+    toast('Plantilla guardada; se sube a Drive', 'verde');
+    syncSoon();
+  };
+
+  const guardar = async () => {
+    const fotos = faltantesRep(rep);
+    if (fotos.length) { toast(`Faltan fotos: ${fotos.join(', ')}`, 'rojo'); return; }
+    const lect = faltanLecturas(rep);
+    if (lect.length) {
+      toast(`Faltan lecturas: ${lect.join(', ')}`, 'rojo');
+      [...el.querySelectorAll('[data-lectura]')].find((i) => !i.value.trim())?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const tr = faltaTramos(rep);
+    if (tr.length) { toast(`Falta el estado de los tramos: ${tr.join(', ')}`, 'rojo'); tramosCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
+    if (!confirmar.checked) {
+      const ok = await confirmDialog('¿Los datos coinciden con las fotos?\n\nRevise las lecturas del vatímetro y los datos del equipo.', { ok: 'Sí, coinciden', cancel: 'Revisar' });
+      if (!ok) return;
+      confirmar.checked = true;
+    }
+    rep.confirmado = true;
+    try {
+      await saveRepetidora(rep);
+    } catch (e) {
+      toast(e.message, 'rojo');
+      return;
+    }
+    toast(`Repetidora ${p2(rep.numero)} guardada`, 'verde');
+    syncSoon();
+    location.hash = volver;
+  };
+  confirmar.addEventListener('change', () => { rep.confirmado = confirmar.checked; guardarBorrador(); });
+
+  fill(el,
+    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Fotos obligatorias: frontal, etiqueta y las del vatímetro en los puntos 1 a 3.`),
+    equipo, tecnicos, pruebas, tramosCard, opcionales,
+    h('section.card', {}, h('h2', {}, 'Observaciones'), observaciones),
+    h('section.card', {}, h('h2', {}, 'Plantilla'), plantillaInfo,
+      h('button.btn', { type: 'button', onclick: subirPlantilla, style: { marginTop: '8px' } }, rep.plantilla ? 'Cambiar plantilla' : 'Subir plantilla')),
+    h('section.card', {}, h('label.check', {}, confirmar, 'Confirmo que los datos coinciden con las fotos')),
+    h('div.fab-bar', {},
+      h('a.btn', { href: volver }, 'Volver'),
+      h('button.btn.primary', { type: 'button', onclick: guardar }, 'Guardar repetidora')),
+  );
+  for (const f of FOTOS_REP) cajas[f.uso].replaceChildren(miniatura(rep.fotos[f.uso] && (await get('media', rep.fotos[f.uso]))));
+  for (const p of PUNTOS) pintarResultado(p.n);
+  pintarPlantilla();
+
+  const offListo = onFotoLista((rec) => {
+    if (rec.repetidoraId !== rep.id || rep.fotos[rec.uso] !== rec.id) return;
+    cajas[rec.uso]?.replaceChildren(miniatura(rec));
+    syncSoon();
+  });
+  return () => { stopGps(); offListo(); };
+}

@@ -47,7 +47,7 @@ export function valorVerif(radio, campo) {
   return x === 'Deteriorado' ? 'Malo' : x;
 }
 /** Colour and mark of each option: ✓ green, ✓ yellow, ✓ red, ✗ red. */
-export const MARCA = { Tiene: ['verde', '✓'], 'No tiene': ['rojo', '✗'], Bueno: ['verde', '✓'], Regular: ['amarillo', '✓'], Malo: ['rojo', '✓'] };
+export const MARCA = { Tiene: ['verde', '✓'], 'No tiene': ['rojo', '✗'], Bueno: ['verde', '✓'], Regular: ['amarillo', '✓'], Malo: ['rojo', '✓'], OK: ['verde', '✓'], Cambiar: ['rojo', '✗'] };
 
 /** Labels of the checks not answered yet. */
 export function faltaVerificacion(radio) {
