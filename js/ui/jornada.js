@@ -51,6 +51,7 @@ async function principal(el, p) {
   boton.onclick = async () => {
     boton.disabled = true;
     try {
+      gps.refrescar?.();
       const file = await capturePhoto();
       if (!file) return;
       const ahora = new Date();

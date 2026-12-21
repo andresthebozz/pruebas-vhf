@@ -59,7 +59,7 @@ export function startTrack(onFix, { minMeters = 10, minMs = 5000, onError = () =
  * then turns the GPS off (a GPS searching indoors all the time heats the phone).
  * refrescar() turns it on again (e.g. when a photo is about to be taken). Returns {refrescar, stop}.
  */
-export function ubicacionBreve(onFix, { maxMs = 60000, buenaM = 30, geolocation = navigator.geolocation } = {}) {
+export function ubicacionBreve(onFix, { maxMs = 60000, buenaM = 30, onError = () => {}, geolocation = navigator.geolocation } = {}) {
   let id = null, timer = null;
   const apagar = () => {
     if (id !== null) geolocation.clearWatch(id);
@@ -70,7 +70,7 @@ export function ubicacionBreve(onFix, { maxMs = 60000, buenaM = 30, geolocation 
     if (id !== null || !geolocation) return;
     id = geolocation.watchPosition(
       (p) => { const f = toFix(p); onFix(f); if (f.acc <= buenaM) apagar(); },
-      () => apagar(),
+      (err) => { apagar(); onError(errorMessage(err)); },
       { enableHighAccuracy: true, maximumAge: 30000 },
     );
     timer = setTimeout(apagar, maxMs);

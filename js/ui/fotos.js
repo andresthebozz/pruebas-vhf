@@ -1,16 +1,19 @@
 // Photos of a SHEKINAAP record: those on this phone plus those only in Drive (other phone, migration).
 import { h, toast, downloadBlob } from './components.js';
 import { all } from '../db.js';
-import { startTrack } from '../gps.js';
+import { ubicacionBreve } from '../gps.js';
 
-const GPS_FRESCO_MS = 2 * 60000;
+const GPS_FRESCO_MS = 30 * 60000; // a fix from the last half hour is good for the stamp
 
-/** GPS on while a screen is open; loc(fecha) gives the last fix if it is fresh, else null. */
+/**
+ * GPS for a photo screen: on until a good fix, then off (always on, it heats the phone).
+ * refrescar() turns it on again before a photo; loc(fecha) gives the last fix if it is fresh, else null.
+ */
 export function gpsVivo(etiqueta) {
   let ultimo = null;
-  const stop = startTrack((fix) => { ultimo = fix; etiqueta.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
-    { minMeters: 0, minMs: 0, onError: (msg) => { etiqueta.textContent = `📍 ${msg} La foto saldrá "sin ubicación".`; } });
-  return { stop, loc: (fecha) => (ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null) };
+  const g = ubicacionBreve((fix) => { ultimo = fix; etiqueta.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
+    { onError: (msg) => { if (!ultimo) etiqueta.textContent = `📍 ${msg} La foto saldrá "sin ubicación".`; } });
+  return { stop: g.stop, refrescar: g.refrescar, loc: (fecha) => (ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null) };
 }
 
 /** [{id, name, blob|null, driveId, marcar, uploaded, creado}] for record {tabla, id, _archivos}. */

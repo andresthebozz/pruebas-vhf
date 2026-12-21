@@ -4,12 +4,12 @@ import { h, fill, setTitle, field, toast, downloadBlob } from './components.js';
 import { all, get, byIndex } from '../db.js';
 import { uuid } from '../model.js';
 import { saveVisita, addFotoCruda, visitaFotoName } from '../store.js';
-import { startTrack } from '../gps.js';
+import { ubicacionBreve } from '../gps.js';
 import { capturePhoto } from '../camera.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { syncSoon } from '../sync.js';
 
-const GPS_FRESCO_MS = 2 * 60000;
+const GPS_FRESCO_MS = 30 * 60000; // same site: a fix from the last half hour is good for the stamp
 
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -81,11 +81,12 @@ async function visita(el, id) {
   const add = (rec) => { const f = thumb(rec); figs.set(rec.id, f); thumbs.append(f); };
   (await fotosDe(id)).forEach(add);
 
-  // GPS stays on while this screen is open, so each photo takes the latest position at once.
+  // GPS only until a good fix, and again before each photo: always on, it heats the phone.
   let ultimo = null;
   const gps = h('div.muted', {}, '📍 Buscando ubicación…');
-  const stopGps = startTrack((fix) => { ultimo = fix; gps.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
-    { minMeters: 0, minMs: 0, onError: (msg) => { gps.textContent = `📍 ${msg} Las fotos saldrán "sin ubicación".`; } });
+  const gpsBreve = ubicacionBreve((fix) => { ultimo = fix; gps.textContent = `📍 Ubicación lista (±${Math.round(fix.acc)} m)`; },
+    { onError: (msg) => { if (!ultimo) gps.textContent = `📍 ${msg} Las fotos saldrán "sin ubicación".`; } });
+  const stopGps = gpsBreve.stop;
   const offListo = onFotoLista((rec) => {
     const f = figs.get(rec.id);
     if (f) { const nf = thumb(rec); f.replaceWith(nf); figs.set(rec.id, nf); }
@@ -96,6 +97,7 @@ async function visita(el, id) {
   boton.onclick = async () => {
     boton.disabled = true;
     try {
+      gpsBreve.refrescar();
       const file = await capturePhoto();
       if (!file) return;
       const fecha = new Date();

@@ -32,6 +32,7 @@ function capturador(titulo, gps) {
   const thumbs = h('div.thumbs', {});
   const boton = h('button.btn', { type: 'button' }, `📷 ${titulo}`);
   boton.onclick = async () => {
+    gps?.refrescar?.();
     const file = await capturePhoto();
     if (!file) return;
     const fecha = new Date();
