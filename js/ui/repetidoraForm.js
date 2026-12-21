@@ -1,11 +1,12 @@
-// One repeater of a Mantenimiento de repetidoras visit: equipment photos and data, power tests by
-// point (forward/reflected with SWR traffic light and loss), state of the 3 cable sections,
-// optional photos, observations and template.
-import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
+// One repeater of a Mantenimiento de repetidoras visit: equipment photos and data, power tests in
+// pairs per point (dummy load / system, with SWR traffic light and losses), what to check (live),
+// state of the 3 cable sections, optional photos, observations and template.
+import { h, fill, setTitle, field, toast, confirmDialog, confirmarPendientes } from './components.js';
 import { get, put } from '../db.js';
 import {
-  FOTOS_REP, ETIQUETAS_REP, DATOS_TECNICOS, PUNTOS, TRAMOS, ESTADO, ACCION,
-  ponerFotoRep, MAX_OBS, MAX_NOTA, faltantesRep, faltanLecturas, faltaTramos, lecturaPunto, calcPunto, semaforoRoe, perdidaDb, textoRoe,
+  FOTOS_REP, ETIQUETAS_REP, EJEMPLOS, NUMERICOS, DATOS_TECNICOS, PUNTOS, TRAMOS, ESTADO, ACCION, AYUDA_SELECTOR,
+  ponerFotoRep, MAX_OBS, MAX_NOTA, faltantesRep, faltanLecturas, faltaTramos, faltaCarga, lectura, medida, limpiarLectura,
+  calcPunto, semaforoRoe, perdidaElemento, diagnostico, textoRoe,
 } from '../repetidoras/modelo.js';
 import { MARCA } from '../radios/modelo.js';
 import { addFotoRep, addPlantillaRep, saveRepetidora, quitarFotoAnterior } from '../store.js';
@@ -67,7 +68,7 @@ export async function mount(el, { id, rid }) {
   if (!v || !rep) { location.hash = v ? volver : '#/sdt/repetidoras'; return; }
   setTitle(`Repetidora ${p2(rep.numero)}`, volver);
   rep.datos = rep.datos || {};
-  rep.lecturas = rep.lecturas || { p0: {}, p1: {}, p2: {}, p3: {} };
+  rep.lecturas = rep.lecturas || {};
   rep.tramos = rep.tramos || { 1: {}, 2: {}, 3: {} };
 
   const confirmar = h('input', { type: 'checkbox', checked: !!rep.confirmado, 'data-confirmar': '' });
@@ -117,15 +118,20 @@ export async function mount(el, { id, rid }) {
     const btnTomar = h('button.btn.primary', { type: 'button', onclick: () => tomar(false) }, rep.fotos[uso] ? '📷 Cambiar foto' : '📷 Tomar foto');
     avisos[uso] = h('div.muted', {});
     return h('div.slot-foto', { 'data-uso': uso },
-      h('div.verif-titulo', {}, `${etiqueta || f.titulo}${f.obligatoria ? '' : ' (opcional)'}`),
+      h('div.verif-titulo', {}, `${etiqueta || f.titulo}${f.obligatoria || f.grupo === 'prueba' ? '' : ' (opcional)'}`),
       caja, avisos[uso],
       h('div.row', {}, btnTomar, h('button.btn', { type: 'button', onclick: () => tomar(true) }, 'Galería')));
   };
 
   const campo = (c) => {
-    const i = h('input', { type: 'text', value: rep.datos[c] || '', 'data-campo': c, autocomplete: 'off', spellcheck: false, inputmode: DATOS_TECNICOS.includes(c) || c === 'voltajeFuente' ? 'decimal' : 'text' });
+    const numerico = NUMERICOS.includes(c);
+    const i = h('input', { type: 'text', value: rep.datos[c] || '', 'data-campo': c, autocomplete: 'off', spellcheck: false, inputmode: numerico ? 'decimal' : 'text', placeholder: EJEMPLOS[c] || '' });
     inputs[c] = i;
-    i.addEventListener('input', () => { rep.datos[c] = i.value.trim(); desconfirmar(); guardarBorrador(); });
+    i.addEventListener('input', () => {
+      if (numerico && limpiarLectura(i.value) !== i.value) i.value = limpiarLectura(i.value);
+      rep.datos[c] = i.value.trim(); desconfirmar(); guardarBorrador();
+      pintarDiagnostico(); // the programmed power is compared with what the repeater delivers
+    });
     return field(ETIQUETAS_REP[c], i);
   };
 
@@ -133,44 +139,72 @@ export async function mount(el, { id, rid }) {
     ...FOTOS_REP.filter((f) => f.grupo === 'equipo').map((f) => h('div.bloque-foto', {}, slotFoto(f.uso), ...f.campos.map(campo))));
   const tecnicos = h('section.card', {}, h('h2', {}, 'Datos técnicos'), ...DATOS_TECNICOS.map(campo));
 
-  // ---- power tests ----
+  // ---- power tests: per point, the dummy load and the system, side by side ----
   const resultados = {};
-  const pintarResultado = (n) => {
-    const out = resultados[n];
-    const { pd, pr } = lecturaPunto(rep, n);
+  const perdidas = {};
+  const pintarResultado = (n, m) => {
+    const { pd, pr } = lectura(rep, n, m);
     const { roe, pct } = calcPunto(pd, pr);
     const est = semaforoRoe(roe);
-    const partes = [];
-    if (roe != null) partes.push(h('span', {}, `ROE ${textoRoe(roe)} · ${num(pct)} % reflejada `), h(`span.semaforo.${COLOR_SEMAFORO[est]}`, {}, est));
-    else partes.push(h('span.muted', {}, 'Escriba directa y reflejada para calcular la ROE'));
-    if (n >= 2) {
-      const prev = lecturaPunto(rep, n - 1).pd;
-      const db = perdidaDb(prev, pd);
-      partes.push(h('div.muted', {}, `Pérdida desde el punto ${n - 1}: ${db == null ? '—' : `${num(db, 2)} dB`}`));
-    }
-    out.replaceChildren(...partes);
+    resultados[`p${n}${m}`].replaceChildren(...(roe != null
+      ? [h('span', {}, `ROE ${textoRoe(roe)} · ${num(pct)} % reflejada `), h(`span.semaforo.${COLOR_SEMAFORO[est]}`, {}, est)]
+      : [h('span.muted', {}, 'Escriba directa y reflejada para calcular la ROE')]));
   };
-  const lectura = (n, tipo, etiqueta) => {
-    const i = h('input', { type: 'text', inputmode: 'decimal', value: rep.lecturas[`p${n}`]?.[tipo] || '', 'data-lectura': `p${n}.${tipo}`, autocomplete: 'off', placeholder: 'W' });
+  const pintarPerdidas = () => {
+    for (const [n, nom] of [[2, 'duplexor'], [3, 'polyphaser']]) {
+      const per = perdidaElemento(rep, n);
+      perdidas[n].textContent = `Pérdida del ${nom}: ${per ? `${num(per.db, 2)} dB (con ${per.con === 'carga' ? 'carga fantasma' : 'el sistema'})` : '—'}`;
+    }
+  };
+  const diag = h('div', {});
+  const panelDiag = h('section.card', { 'data-diagnostico': '' }, h('h2', {}, 'Qué revisar'), diag);
+  const copiarDiag = () => {
+    const textos = diagnostico(rep).filter((d) => d.nivel !== 'verde').map((d) => `• ${d.texto}`);
+    const nuevos = textos.filter((t) => !observaciones.value.includes(t));
+    if (!nuevos.length) { toast('Ya está en las observaciones', 'verde'); return; }
+    observaciones.value = [observaciones.value.trim(), ...nuevos].filter(Boolean).join('\n').slice(0, MAX_OBS);
+    observaciones.dispatchEvent(new Event('input'));
+    toast('Copiado a las observaciones', 'verde');
+  };
+  function pintarDiagnostico() {
+    const d = diagnostico(rep);
+    diag.replaceChildren(...(d.length
+      ? [...d.map((x) => h(`div.banner.${x.nivel}`, {}, x.texto)),
+        ...(d.some((x) => x.nivel !== 'verde') ? [h('button.btn', { type: 'button', onclick: copiarDiag }, '📋 Copiar a observaciones')] : [])]
+      : [h('p.muted', {}, 'Escriba las lecturas: aquí aparece lo que conviene revisar antes de irse del sitio.')]));
+  }
+  const campoLectura = (n, m, tipo) => {
+    const clave = `p${n}${m}`;
+    const i = h('input', { type: 'text', inputmode: 'decimal', value: rep.lecturas[clave]?.[tipo] || '', 'data-lectura': `${clave}.${tipo}`, autocomplete: 'off', placeholder: tipo === 'pd' ? 'Ej.: 40' : 'Ej.: 0,5' });
     i.addEventListener('input', () => {
-      rep.lecturas[`p${n}`] = { ...(rep.lecturas[`p${n}`] || {}), [tipo]: i.value.trim() };
-      pintarResultado(n);
-      if (n < 3) pintarResultado(n + 1); // the next point's loss depends on this forward power
+      if (limpiarLectura(i.value) !== i.value) i.value = limpiarLectura(i.value);
+      rep.lecturas[clave] = { ...(rep.lecturas[clave] || {}), [tipo]: i.value.trim() };
+      pintarResultado(n, m);
+      pintarPerdidas();
+      pintarDiagnostico();
       desconfirmar();
       guardarBorrador();
     });
-    return field(etiqueta, i);
+    return h('div', {}, field(`${tipo === 'pd' ? 'Directa' : 'Reflejada'} (W)`, i), h('div.muted.ayuda', {}, AYUDA_SELECTOR[tipo]));
+  };
+  const bloqueMedida = (p, m) => {
+    const clave = `p${p.n}${m}`;
+    resultados[clave] = h('div.resultado', { 'data-resultado': clave });
+    return h(`div.medida.${m === 'c' ? 'carga' : 'sistema'}`, { 'data-medida': clave },
+      h('h4', {}, `${medida(p, m)}${m === 'c' ? ' (opcional)' : ''}`),
+      h('div.row', {},
+        h('div.grow', {}, slotFoto(`${clave}d`, 'Directa'), campoLectura(p.n, m, 'pd')),
+        h('div.grow', {}, slotFoto(`${clave}r`, 'Reflejada'), campoLectura(p.n, m, 'pr'))),
+      resultados[clave]);
   };
   const pruebas = h('section.card', {}, h('h2', {}, 'Pruebas de potencia'),
-    h('p.muted', {}, 'Mida en cada conexión la directa y la reflejada (en W) y tome la foto del vatímetro en cada una.'),
+    h('p.muted', {}, 'En cada punto mida primero con la carga fantasma y luego con el sistema conectado. Directa: selector FWD en 50 W. Reflejada: selector REV en 5 W. Tome la foto del vatímetro en cada lectura.'),
     ...PUNTOS.map((p) => {
-      resultados[p.n] = h('div.resultado', { 'data-resultado': `p${p.n}` });
+      if (p.n > 1) perdidas[p.n] = h('div.muted.perdida', { 'data-perdida': p.n });
       return h('div.punto', { 'data-punto': p.n },
-        h('h3', {}, `Punto ${p.n} · ${p.nombre}${p.obligatorio ? '' : ' (opcional)'}`),
-        h('div.row', {},
-          h('div.grow', {}, slotFoto(`p${p.n}d`, 'Directa'), lectura(p.n, 'pd', 'Directa (W)')),
-          h('div.grow', {}, slotFoto(`p${p.n}r`, 'Reflejada'), lectura(p.n, 'pr', 'Reflejada (W)'))),
-        resultados[p.n]);
+        h('h3', {}, `Punto ${p.n} · ${p.nombre}`),
+        bloqueMedida(p, 'c'), bloqueMedida(p, 's'),
+        perdidas[p.n] || '');
     }));
 
   // ---- cable sections ----
@@ -221,6 +255,15 @@ export async function mount(el, { id, rid }) {
     }
     const tr = faltaTramos(rep);
     if (tr.length) { toast(`Falta el estado de los tramos: ${tr.join(', ')}`, 'rojo'); tramosCard.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
+    if (!(await confirmarPendientes(el))) return;
+    const sinCarga = faltaCarga(rep);
+    if (sinCarga.length) {
+      const puntos = PUNTOS.filter((p) => sinCarga.includes(p.n)).map((p) => p.carga).join('\n');
+      const ok = await confirmDialog(`No hay pruebas con carga fantasma en:\n${puntos}\n\nSin ellas no se puede saber cuánto pierde cada elemento. ¿Guardar sin ellas?`, { ok: 'Guardar sin ellas', cancel: 'Volver a medir' });
+      if (!ok) { el.querySelector(`[data-medida="p${sinCarga[0]}c"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); return; }
+    }
+    rep.sinCarga = sinCarga.length > 0;
+    rep.recomendaciones = diagnostico(rep).filter((d) => d.nivel !== 'verde').map((d) => d.texto);
     if (!confirmar.checked) {
       const ok = await confirmDialog('¿Los datos coinciden con las fotos?\n\nRevise las lecturas del vatímetro y los datos del equipo.', { ok: 'Sí, coinciden', cancel: 'Revisar' });
       if (!ok) return;
@@ -240,8 +283,8 @@ export async function mount(el, { id, rid }) {
   confirmar.addEventListener('change', () => { rep.confirmado = confirmar.checked; guardarBorrador(); });
 
   fill(el,
-    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Fotos obligatorias: frontal, etiqueta y las del vatímetro en los puntos 1 a 3.`),
-    equipo, tecnicos, pruebas, tramosCard, opcionales,
+    h('p.muted', {}, `${v.cliente} – ${v.sitio} · ${v.fecha}. Fotos obligatorias: frontal, etiqueta y las del vatímetro con el sistema conectado.`),
+    equipo, tecnicos, pruebas, panelDiag, tramosCard, opcionales,
     h('section.card', {}, h('h2', {}, 'Observaciones'), observaciones),
     h('section.card', {}, h('h2', {}, 'Plantilla'), plantillaInfo,
       h('button.btn', { type: 'button', onclick: subirPlantilla, style: { marginTop: '8px' } }, rep.plantilla ? 'Cambiar plantilla' : 'Subir plantilla')),
@@ -251,7 +294,9 @@ export async function mount(el, { id, rid }) {
       h('button.btn.primary', { type: 'button', onclick: guardar }, 'Guardar repetidora')),
   );
   for (const f of FOTOS_REP) cajas[f.uso].replaceChildren(miniatura(rep.fotos[f.uso] && (await get('media', rep.fotos[f.uso]))));
-  for (const p of PUNTOS) pintarResultado(p.n);
+  for (const p of PUNTOS) { pintarResultado(p.n, 'c'); pintarResultado(p.n, 's'); }
+  pintarPerdidas();
+  pintarDiagnostico();
   pintarPlantilla();
 
   const offListo = onFotoLista((rec) => {

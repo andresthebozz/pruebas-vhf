@@ -1,17 +1,17 @@
-// Mantenimiento de repetidoras report: PDF (cover + 2 pages per repeater: data and results,
-// then the wattmeter photos of each point) and Excel (one row per repeater + a sheet of photos).
+// Mantenimiento de repetidoras report: PDF (cover + 2 pages per repeater: data, results and
+// recommendations, then the wattmeter photos of each point) and Excel (one row per repeater + photos).
 import { loadJsPDF, loadExcelJS, blobToDataURL, imageSize } from '../reports/libs.js';
 import { resizeImage } from '../camera.js';
 import { textoPlantilla } from '../radios/informe.js';
 import { MARCA } from '../radios/modelo.js';
-import { FOTOS_REP, ETIQUETAS_REP, PUNTOS, TRAMOS, lecturaPunto, calcPunto, semaforoRoe, perdidaDb, textoRoe } from './modelo.js';
+import { FOTOS_REP, ETIQUETAS_REP, PUNTOS, TRAMOS, lectura, medida, calcPunto, semaforoRoe, perdidaElemento, faltaCarga, textoRoe } from './modelo.js';
 
 const BLUE = [11, 87, 208];
 const SUAVE = [238, 243, 252];
 const COLOR = { verde: [30, 142, 62], amarillo: [224, 168, 0], rojo: [217, 48, 37] };
 const COLOR_EST = { Bueno: COLOR.verde, Regular: COLOR.amarillo, Malo: COLOR.rojo };
-const DATOS = ['modelo', 'serie', 'firmware', 'codeplug', 'frecTx', 'frecRx', 'potenciaProg', 'elementoVatimetro', 'voltajeFuente'];
-const COL_DATOS = { modelo: 'Modelo', serie: 'S/N', firmware: 'Firmware', codeplug: 'Codeplug', frecTx: 'Frec. TX', frecRx: 'Frec. RX', potenciaProg: 'Potencia programada', elementoVatimetro: 'Elemento vatímetro', voltajeFuente: 'Voltaje fuente' };
+const DATOS = ['modelo', 'serie', 'firmware', 'codeplug', 'frecTx', 'frecRx', 'potenciaProg', 'voltajeFuente'];
+const COL_DATOS = { modelo: 'Modelo', serie: 'S/N', firmware: 'Firmware', codeplug: 'Codeplug', frecTx: 'Frec. TX', frecRx: 'Frec. RX', potenciaProg: 'Potencia programada', voltajeFuente: 'Voltaje fuente' };
 const p2 = (n) => String(n).padStart(2, '0');
 const limpiarNombre = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60);
 const ordenar = (reps) => [...reps].sort((a, b) => (a.numero || 0) - (b.numero || 0));
@@ -19,11 +19,9 @@ const ordenar = (reps) => [...reps].sort((a, b) => (a.numero || 0) - (b.numero |
 const sinFlecha = (s) => String(s).replace(/\s*\u2192\s*/g, ' - ');
 const coma = (x, d) => x.toFixed(d).replace('.', ',');
 const roeHoja = (roe) => (roe == null ? '' : roe === Infinity ? '∞' : roe.toFixed(2)); // same text as the server's sheet
-const tieneLecturas = (rep, n) => { const { pd, pr } = lecturaPunto(rep, n); return pd != null || pr != null; };
-const tieneFotos = (rep, n) => !!(rep.fotos?.[`p${n}d`] || rep.fotos?.[`p${n}r`]);
-/** Points shown in the report: 1–3 always, 0 only if it has readings (results table) or photos (photo page). */
-const puntosConDatos = (rep) => PUNTOS.filter((p) => p.obligatorio || tieneLecturas(rep, p.n));
-const puntosConFotos = (rep) => PUNTOS.filter((p) => p.obligatorio || tieneFotos(rep, p.n) || tieneLecturas(rep, p.n));
+/** The dummy-load measurement of a point has a reading or a photo. */
+const hayCarga = (rep, n) => { const { pd, pr } = lectura(rep, n, 'c'); return pd != null || pr != null || !!(rep.fotos?.[`p${n}cd`] || rep.fotos?.[`p${n}cr`]); };
+const txtW = (x) => (x == null ? '—' : coma(x, x % 1 ? (Math.round(x * 10) === x * 10 ? 1 : 2) : 0));
 
 /** "Mantenimiento de repetidoras – <cliente> – <sitio> – <fecha>.<ext>" */
 export function nombreInformeRep(v, ext) {
@@ -33,27 +31,24 @@ export function nombreInformeRep(v, ext) {
 /** Table rows (header + one row per repeater), same columns as the server's "Repetidoras" sheet plus photo links. */
 export function filasRepetidoras(reps) {
   const head = ['N.º', ...DATOS.map((c) => COL_DATOS[c])];
-  for (const p of PUNTOS) head.push(`P${p.n} directa (W)`, `P${p.n} reflejada (W)`, `P${p.n} ROE`, `P${p.n} estado`);
-  head.push('Pérdida 1-2 (dB)', 'Pérdida 2-3 (dB)');
+  for (const p of PUNTOS) head.push(`P${p.n} carga directa (W)`, `P${p.n} carga reflejada (W)`, `P${p.n} sistema directa (W)`, `P${p.n} sistema reflejada (W)`, `P${p.n} ROE`, `P${p.n} estado`);
+  head.push('Pérdida duplexor (dB)', 'Pérdida polyphaser (dB)');
   for (const t of TRAMOS) head.push(...t.items.map((it) => `T${t.n} ${it.etiqueta.toLowerCase()}`), `T${t.n} acción`, `T${t.n} nota`);
-  head.push('Observaciones', 'Plantilla', ...FOTOS_REP.map((f) => `Foto ${f.titulo}`));
+  head.push('Recomendaciones', 'Observaciones', 'Plantilla', ...FOTOS_REP.map((f) => `Foto ${f.titulo}`));
   const filas = ordenar(reps).map((r) => {
     const fila = [String(r.numero), ...DATOS.map((c) => r.datos?.[c] || '')];
-    const pd = [];
     for (const p of PUNTOS) {
-      const l = r.lecturas?.[`p${p.n}`] || {};
-      const { pd: a, pr: b } = lecturaPunto(r, p.n);
-      pd[p.n] = a;
-      const { roe } = calcPunto(a, b);
-      fila.push(String(l.pd || '').trim(), String(l.pr || '').trim(), roeHoja(roe), semaforoRoe(roe));
+      const c = r.lecturas?.[`p${p.n}c`] || {}, s = r.lecturas?.[`p${p.n}s`] || {};
+      const { pd, pr } = lectura(r, p.n, 's');
+      const { roe } = calcPunto(pd, pr);
+      fila.push(String(c.pd || '').trim(), String(c.pr || '').trim(), String(s.pd || '').trim(), String(s.pr || '').trim(), roeHoja(roe), semaforoRoe(roe));
     }
-    const per = (x, y) => { const d = perdidaDb(x, y); return d == null ? '' : d.toFixed(2); };
-    fila.push(per(pd[1], pd[2]), per(pd[2], pd[3]));
+    for (const n of [2, 3]) { const per = perdidaElemento(r, n); fila.push(per ? per.db.toFixed(2) : ''); }
     for (const t of TRAMOS) {
       const e = r.tramos?.[t.n] || {};
       fila.push(...t.items.map((it) => e[it.campo] || ''), e.accion || '', e.accion === 'Cambiar' ? e.nota || '' : '');
     }
-    fila.push(r.observaciones || '', textoPlantilla(r.plantilla), ...FOTOS_REP.map((f) => r.enlaces?.[f.uso] || ''));
+    fila.push((r.recomendaciones || []).join('\n'), r.observaciones || '', textoPlantilla(r.plantilla), ...FOTOS_REP.map((f) => r.enlaces?.[f.uso] || ''));
     return fila;
   });
   return [head, ...filas];
@@ -169,14 +164,14 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
     y += 9 + lines.length * 4.5;
   }
   const resumen = lista.map((r) => {
-    const { pd, pr } = lecturaPunto(r, 3);
+    const { pd, pr } = lectura(r, 3, 's');
     const { roe } = calcPunto(pd, pr);
     const cambios = TRAMOS.filter((t) => r.tramos?.[t.n]?.accion === 'Cambiar').map((t) => `Tramo ${t.n}: ${r.tramos[t.n].nota || ''}`);
     return [String(r.numero), r.datos?.modelo || '', r.datos?.serie || '', textoRoe(roe), semaforoRoe(roe), cambios.join('\n') || 'Ninguno'];
   });
   doc.autoTable({
     startY: y + 3,
-    head: [['N.º', 'Modelo', 'S/N', 'ROE punto 3', 'Estado', 'Cambios pendientes']],
+    head: [['N.º', 'Modelo', 'S/N', 'ROE hacia la antena', 'Estado', 'Cambios pendientes']],
     body: resumen,
     styles: { fontSize: 9, cellPadding: 1.6 }, headStyles: { fillColor: BLUE },
     didParseCell: (d) => {
@@ -205,22 +200,23 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
       didDrawCell: (d) => { if (r.plantilla?.url && esPlantilla(d)) doc.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { url: r.plantilla.url }); },
     });
 
-    // Power tests: one row per point.
-    const pdPorPunto = {};
-    const filasP = puntosConDatos(r).map((p) => {
-      const { pd, pr } = lecturaPunto(r, p.n);
-      pdPorPunto[p.n] = pd;
+    // Power tests: per point, the dummy load and the system; losses of duplexer and polyphaser below.
+    const filasP = [];
+    for (const p of PUNTOS) for (const m of ['c', 's']) {
+      if (m === 'c' && !hayCarga(r, p.n)) { filasP.push([sinFlecha(p.carga), { content: 'Sin prueba con carga fantasma', colSpan: 5, styles: { textColor: [130, 130, 130], fontStyle: 'italic' } }]); continue; }
+      const { pd, pr } = lectura(r, p.n, m);
       const { roe, pct } = calcPunto(pd, pr);
-      const db = p.n >= 2 ? perdidaDb(pdPorPunto[p.n - 1] ?? lecturaPunto(r, p.n - 1).pd, pd) : null;
-      return [`${p.n} · ${sinFlecha(p.nombre)}`, pd == null ? '—' : coma(pd, pd % 1 ? 1 : 0), pr == null ? '—' : coma(pr, pr % 1 ? 1 : 0), textoRoe(roe), pct == null ? '—' : `${coma(pct, 1)} %`, db == null ? '—' : coma(db, 2), semaforoRoe(roe) || '—'];
-    });
+      filasP.push([sinFlecha(medida(p, m)), txtW(pd), txtW(pr), textoRoe(roe), pct == null ? '—' : `${coma(pct, 1)} %`, semaforoRoe(roe) || '—']);
+    }
+    const perTxt = [[2, 'duplexor'], [3, 'polyphaser']].map(([n, nom]) => { const per = perdidaElemento(r, n); return `Pérdida del ${nom}: ${per ? `${coma(per.db, 2)} dB (con ${per.con === 'carga' ? 'carga fantasma' : 'el sistema'})` : '—'}`; }).join('    ·    ');
+    filasP.push([{ content: perTxt, colSpan: 6, styles: { fontStyle: 'bold', halign: 'left', fillColor: SUAVE } }]);
     doc.autoTable({
       startY: doc.lastAutoTable.finalY + 3, theme: 'grid',
-      head: [['Punto', 'Directa (W)', 'Reflejada (W)', 'ROE', '% refl.', 'Pérdida (dB)', 'Estado']], body: filasP,
-      styles: { fontSize: 9, cellPadding: 1.6, halign: 'center', valign: 'middle' }, headStyles: { fillColor: BLUE },
-      columnStyles: { 0: { halign: 'left', cellWidth: 62 } },
+      head: [['Medida', 'Directa (W)', 'Reflejada (W)', 'ROE', '% refl.', 'Estado']], body: filasP,
+      styles: { fontSize: 9, cellPadding: 1.4, halign: 'center', valign: 'middle' }, headStyles: { fillColor: BLUE },
+      columnStyles: { 0: { halign: 'left', cellWidth: 66 } },
       didParseCell: (d) => {
-        if (d.section === 'body' && d.column.index === 6 && COLOR_EST[d.cell.raw]) {
+        if (d.section === 'body' && d.column.index === 5 && COLOR_EST[d.cell.raw]) {
           d.cell.styles.fillColor = COLOR_EST[d.cell.raw];
           d.cell.styles.textColor = d.cell.raw === 'Regular' ? [32, 33, 36] : [255, 255, 255];
           d.cell.styles.fontStyle = 'bold';
@@ -228,6 +224,14 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
       },
       margin: { left: M, right: M },
     });
+    if (r.recomendaciones?.length) {
+      doc.autoTable({
+        startY: doc.lastAutoTable.finalY + 3, theme: 'grid',
+        head: [['Recomendaciones']], body: r.recomendaciones.map((t) => [`• ${t}`]),
+        styles: { fontSize: 8.5, cellPadding: 1.3, textColor: [140, 30, 20] }, headStyles: { fillColor: COLOR.rojo, textColor: [255, 255, 255] },
+        margin: { left: M, right: M },
+      });
+    }
 
     // Cable sections: drawn marks plus the word; "Cambiar" adds a red note row.
     const filasT = [];
@@ -278,23 +282,27 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
       }
     }
 
-    // ---- page 2: wattmeter photos, forward left and reflected right ----
+    // ---- page 2: wattmeter photos, one row per point (dummy load, then system) ----
     doc.addPage();
     banda(`Repetidora ${p2(r.numero)} – Pruebas de potencia`, `${v.cliente || ''} – ${v.sitio || ''}`);
-    const pts = puntosConFotos(r);
-    const top = 27, gap = 4;
-    const rh = (H - top - 12) / pts.length;
-    const cw = (W - 2 * M - gap) / 2;
+    const top = 27, gap = 3;
+    const rh = (H - top - 12) / PUNTOS.length;
     const ph = rh - 13;
-    for (const [k, p] of pts.entries()) {
+    const w = (x) => (x == null ? 'sin lectura' : `${txtW(x)} W`);
+    for (const [k, p] of PUNTOS.entries()) {
       const y0 = top + k * rh;
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...BLUE);
-      doc.text(`Punto ${p.n} · ${sinFlecha(p.nombre)}`, M, y0 + 3);
+      doc.text(`Punto ${p.n} · ${p.nombre}`, M, y0 + 3);
       doc.setTextColor(20, 20, 20);
-      const { pd, pr } = lecturaPunto(r, p.n);
-      const w = (x) => (x == null ? 'sin lectura' : `${coma(x, x % 1 ? 1 : 0)} W`);
-      await foto(fotos.get(r.fotos?.[`p${p.n}d`]), M, y0 + 5, cw, ph, `Directa: ${w(pd)}`);
-      await foto(fotos.get(r.fotos?.[`p${p.n}r`]), M + cw + gap, y0 + 5, cw, ph, `Reflejada: ${w(pr)}`);
+      const medidas = hayCarga(r, p.n) ? ['c', 's'] : ['s'];
+      const celdas = medidas.flatMap((m) => [[m, 'pd', 'd'], [m, 'pr', 'r']]);
+      const cw = (W - 2 * M - gap * (celdas.length - 1)) / celdas.length;
+      for (const [j, [m, tipo, suf]] of celdas.entries()) {
+        const l = lectura(r, p.n, m);
+        const quien = m === 'c' ? 'Carga' : (p.n === 3 ? 'Antena' : p.n === 2 ? 'Polyphaser' : 'Duplexor');
+        await foto(fotos.get(r.fotos?.[`p${p.n}${m}${suf}`]), M + j * (cw + gap), y0 + 5, cw, ph, `${quien} · ${tipo === 'pd' ? 'Directa' : 'Reflejada'}: ${w(l[tipo])}`);
+      }
+      if (medidas.length === 1) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(130, 130, 130); doc.text('Sin prueba con carga fantasma', W - M, y0 + 3, { align: 'right' }); doc.setTextColor(20, 20, 20); }
     }
   }
 
