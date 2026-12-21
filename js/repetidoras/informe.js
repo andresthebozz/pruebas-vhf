@@ -261,12 +261,19 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
     // Equipment and optional photos present, 4 per row, in the space left.
     const extra = FOTOS_REP.filter((f) => f.grupo !== 'prueba' && r.fotos?.[f.uso]);
     if (extra.length) {
-      const gap = 3, cols = 4;
-      const filasF = Math.ceil(extra.length / cols);
+      // Fit the photos in the space left above the footer: more per row when there is little room.
+      const gap = 3;
       const top = doc.lastAutoTable.finalY + 4;
+      const libre = H - 12 - top;
+      let cols = 4, ch = 0;
+      for (; cols <= 7; cols++) {
+        const filas = Math.ceil(extra.length / cols);
+        ch = Math.min(60, libre / filas - 7, (((W - 2 * M - gap * (cols - 1)) / cols) * 4) / 3);
+        if (ch >= 24) break;
+      }
+      cols = Math.min(cols, 7);
       const cw = (W - 2 * M - gap * (cols - 1)) / cols;
-      const ch = Math.max(18, Math.min(60, (H - top - 12) / filasF - 7));
-      for (const [k, f] of extra.entries()) {
+      if (ch >= 15) for (const [k, f] of extra.entries()) {
         await foto(fotos.get(r.fotos[f.uso]), M + (k % cols) * (cw + gap), top + Math.floor(k / cols) * (ch + 7), cw, ch, f.titulo);
       }
     }

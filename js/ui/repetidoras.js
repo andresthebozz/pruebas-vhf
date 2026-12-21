@@ -13,7 +13,9 @@ const p2 = (n) => String(n).padStart(2, '0');
 /** Brings a visit saved in Drive to this device (visit, repeaters, and its files as already uploaded). */
 export async function traerVisitaRep(id, apiFn = api) {
   const r = await apiFn('getVisitaRep', { id });
-  await put('visitasRep', r.visita);
+  // A local edit still waiting to upload is newer than Drive's copy: keep it.
+  if (await get('queue', `visitaRep:${id}`)) r.visita = await get('visitasRep', id) || r.visita;
+  else await put('visitasRep', r.visita);
   for (const rep of r.repetidoras || []) if (!(await get('repetidoras', rep.id))) await put('repetidoras', rep);
   // A template uploaded from another device (e.g. the computer) is added to the repeater here.
   for (const a of (r.archivos || []).filter((x) => x.kind === 'plantilla')) {

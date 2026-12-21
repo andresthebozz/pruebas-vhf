@@ -5,7 +5,7 @@ import { h, fill, setTitle, field, toast, confirmDialog } from './components.js'
 import { get, put } from '../db.js';
 import {
   FOTOS_REP, ETIQUETAS_REP, DATOS_TECNICOS, PUNTOS, TRAMOS, ESTADO, ACCION,
-  ponerFotoRep, faltantesRep, faltanLecturas, faltaTramos, lecturaPunto, calcPunto, semaforoRoe, perdidaDb, textoRoe,
+  ponerFotoRep, MAX_OBS, MAX_NOTA, faltantesRep, faltanLecturas, faltaTramos, lecturaPunto, calcPunto, semaforoRoe, perdidaDb, textoRoe,
 } from '../repetidoras/modelo.js';
 import { MARCA } from '../radios/modelo.js';
 import { addFotoRep, addPlantillaRep, saveRepetidora, quitarFotoAnterior } from '../store.js';
@@ -121,6 +121,7 @@ export async function mount(el, { id, rid }) {
       rep.lecturas[`p${n}`] = { ...(rep.lecturas[`p${n}`] || {}), [tipo]: i.value.trim() };
       pintarResultado(n);
       if (n < 3) pintarResultado(n + 1); // the next point's loss depends on this forward power
+      desconfirmar();
       guardarBorrador();
     });
     return field(etiqueta, i);
@@ -141,22 +142,22 @@ export async function mount(el, { id, rid }) {
   const tramosCard = h('section.card', { id: 'tramos' }, h('h2', {}, 'Estado de los tramos'),
     ...TRAMOS.map((t) => {
       const estado = rep.tramos[t.n] = rep.tramos[t.n] || {};
-      const nota = h('input', { type: 'text', value: estado.nota || '', 'data-nota': t.n, autocomplete: 'off', placeholder: 'Ej.: jumper LMR-400 de 1 m, conector N macho' });
-      nota.addEventListener('input', () => { estado.nota = nota.value; guardarBorrador(); });
+      const nota = h('input', { type: 'text', value: estado.nota || '', 'data-nota': t.n, maxlength: MAX_NOTA, autocomplete: 'off', placeholder: 'Ej.: jumper LMR-400 de 1 m, conector N macho' });
+      nota.addEventListener('input', () => { estado.nota = nota.value; desconfirmar(); guardarBorrador(); });
       const cajaNota = h('div', { hidden: estado.accion !== 'Cambiar' }, field('¿Qué hay que cambiar? *', nota));
       return h('div.tramo', {},
         h('h3', {}, `Tramo ${t.n} · ${t.nombre}`),
         ...t.items.map((it) => h('div.verif', {}, h('div.verif-titulo', {}, it.etiqueta),
-          opciones(ESTADO, estado[it.campo], (op) => { estado[it.campo] = op; guardarBorrador(); }, { 'data-tramo': `${t.n}.${it.campo}` }))),
+          opciones(ESTADO, estado[it.campo], (op) => { estado[it.campo] = op; desconfirmar(); guardarBorrador(); }, { 'data-tramo': `${t.n}.${it.campo}` }))),
         h('div.verif', {}, h('div.verif-titulo', {}, 'Acción'),
-          opciones(ACCION, estado.accion, (op) => { estado.accion = op; cajaNota.hidden = op !== 'Cambiar'; guardarBorrador(); if (op === 'Cambiar') nota.focus(); }, { 'data-tramo': `${t.n}.accion` })),
+          opciones(ACCION, estado.accion, (op) => { estado.accion = op; cajaNota.hidden = op !== 'Cambiar'; desconfirmar(); guardarBorrador(); if (op === 'Cambiar') nota.focus(); }, { 'data-tramo': `${t.n}.accion` })),
         cajaNota);
     }));
 
   const opcionales = h('section.card', {}, h('h2', {}, 'Fotos opcionales'), ...FOTOS_REP.filter((f) => f.grupo === 'opcional').map((f) => slotFoto(f.uso)));
 
-  const observaciones = h('textarea', { rows: 3, 'data-observaciones': '', placeholder: 'Ej.: se reapretó el conector del duplexor…' }, rep.observaciones || '');
-  observaciones.addEventListener('input', () => { rep.observaciones = observaciones.value; guardarBorrador(); });
+  const observaciones = h('textarea', { rows: 3, maxlength: MAX_OBS, 'data-observaciones': '', placeholder: 'Ej.: se reapretó el conector del duplexor…' }, rep.observaciones || '');
+  observaciones.addEventListener('input', () => { rep.observaciones = observaciones.value; desconfirmar(); guardarBorrador(); });
 
   const plantillaInfo = h('div.muted', {});
   const pintarPlantilla = () => {

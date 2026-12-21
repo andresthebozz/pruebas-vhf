@@ -158,3 +158,7 @@ export function textoRoe(roe) {
   if (roe === Infinity) return '∞';
   return `${roe.toFixed(2).replace('.', ',')}:1`;
 }
+
+/** Text limits, so that each repeater's report keeps to 2 pages with the observations complete. */
+export const MAX_OBS = 800;
+export const MAX_NOTA = 150;

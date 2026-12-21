@@ -12,7 +12,9 @@ const p2 = (n) => String(n).padStart(2, '0');
 /** Brings a visit saved in Drive to this device (visit, radios, and its files as already uploaded). */
 export async function traerRevision(id, apiFn = api) {
   const r = await apiFn('getRevision', { id });
-  await put('revisiones', r.revision);
+  // A local edit still waiting to upload is newer than Drive's copy: keep it.
+  if (await get('queue', `revision:${id}`)) r.revision = await get('revisiones', id) || r.revision;
+  else await put('revisiones', r.revision);
   for (const radio of r.radios || []) if (!(await get('radios', radio.id))) await put('radios', radio);
   // A template uploaded from another device (e.g. the computer) is added to the radio here.
   for (const a of (r.archivos || []).filter((x) => x.kind === 'plantilla')) {
