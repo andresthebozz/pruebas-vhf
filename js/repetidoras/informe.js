@@ -1,5 +1,5 @@
-// Mantenimiento de repetidoras report: PDF (cover + 2 pages per repeater: data, results and
-// recommendations, then the wattmeter photos of each point) and Excel (one row per repeater + photos).
+// Mantenimiento de repetidoras report: PDF (page 1 with all the text; then the equipment photos and
+// the wattmeter photos of each point) and Excel (one row per repeater + photos).
 import { loadJsPDF, loadExcelJS, blobToDataURL, imageSize } from '../reports/libs.js';
 import { resizeImage } from '../camera.js';
 import { textoPlantilla } from '../radios/informe.js';
@@ -127,6 +127,19 @@ function dibujarMarca(doc, cx, cy, color, marca) {
   doc.setLineWidth(0.2); doc.setDrawColor(200, 205, 212);
 }
 
+/** Writes "A → B" with a drawn arrow (Helvetica has none). */
+function tituloTramo(doc, texto, x, y) {
+  const [de, a] = String(texto).split('→').map((t) => t.trim());
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+  doc.text(de, x, y);
+  const x1 = x + doc.getTextWidth(de) + 1.5, x2 = x1 + 5, yc = y - 1.15;
+  doc.setDrawColor(20, 20, 20); doc.setFillColor(20, 20, 20); doc.setLineWidth(0.4);
+  doc.line(x1, yc, x2 - 1, yc);
+  doc.triangle(x2 - 1.8, yc - 1, x2 - 1.8, yc + 1, x2, yc, 'F');
+  doc.setLineWidth(0.2);
+  doc.text(a, x2 + 1.5, y);
+}
+
 /** PDF of the visit. fotos: Map(mediaId → Blob). */
 export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
   const v = limpio(visita);
@@ -157,57 +170,52 @@ export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
   const foto = async (blob, x, y, w, h, caption) => {
     doc.setDrawColor(200, 205, 212);
     doc.rect(x, y, w, h);
-    if (blob) {
-      const jpg = await resizeImage(blob, 900, 0.75);
-      const { width, height } = await imageSize(jpg);
-      const s = Math.min(w / width, h / height);
-      doc.addImage(await blobToDataURL(jpg), 'JPEG', x + (w - width * s) / 2, y + (h - height * s) / 2, width * s, height * s);
-    } else {
-      doc.setFontSize(8); doc.setTextColor(200, 40, 40); doc.text('Sin foto', x + w / 2, y + h / 2, { align: 'center' }); doc.setTextColor(20, 20, 20);
-    }
+    const jpg = await resizeImage(blob, 900, 0.75);
+    const { width, height } = await imageSize(jpg);
+    const s = Math.min(w / width, h / height);
+    doc.addImage(await blobToDataURL(jpg), 'JPEG', x + (w - width * s) / 2, y + (h - height * s) / 2, width * s, height * s);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
     doc.text(caption, x + w / 2, y + h + 4, { align: 'center', maxWidth: w });
   };
 
-  // Cover: visit data, observations and summary.
-  banda('Mantenimiento de repetidoras', v.fecha || '');
-  doc.autoTable({
-    startY: 27, theme: 'plain', styles: { fontSize: 10, cellPadding: 1.4 },
-    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 30 }, 2: { fontStyle: 'bold', cellWidth: 30 } },
-    body: [['Cliente', v.cliente || '', 'Sitio', v.sitio || ''], ['Fecha', v.fecha || '', 'Técnico', v.tecnico || ''], ['Repetidoras', String(lista.length), '', '']],
-    margin: { left: M, right: M },
-  });
-  let y = doc.lastAutoTable.finalY + 3;
-  if (v.observaciones) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('Observaciones', M, y + 4);
-    doc.setFont('helvetica', 'normal');
-    const lines = doc.splitTextToSize(v.observaciones, W - 2 * M);
-    doc.text(lines, M, y + 9);
-    y += 9 + lines.length * 4.5;
-  }
-  const resumen = lista.map((r) => {
-    const { texto, estado } = roeMedidas(r);
-    const cambios = TRAMOS.filter((t) => r.tramos?.[t.n]?.accion === 'Cambiar').map((t) => `Tramo ${t.n}: ${r.tramos[t.n].nota || ''}`);
-    return [String(r.numero), r.datos?.modelo || '', r.datos?.serie || '', texto, estado, cambios.join('\n') || 'Ninguno'];
-  });
-  doc.autoTable({
-    startY: y + 3,
-    head: [['N.º', 'Modelo', 'S/N', 'ROE por tramo', 'Estado (el peor)', 'Cambios pendientes']],
-    body: resumen,
-    styles: { fontSize: 9, cellPadding: 1.6 }, headStyles: { fillColor: BLUE },
-    columnStyles: { 0: { cellWidth: 10 }, 3: { cellWidth: 62 } },
-    didParseCell: (d) => {
-      if (d.section !== 'body') return;
-      if (d.column.index === 4 && COLOR_EST[d.cell.raw]) { d.cell.styles.textColor = COLOR_EST[d.cell.raw]; d.cell.styles.fontStyle = 'bold'; }
-      if (d.column.index === 5 && d.cell.raw !== 'Ninguno') d.cell.styles.textColor = COLOR.rojo;
-    },
-    margin: { left: M, right: M },
-  });
-
-  for (const r of lista) {
-    // ---- page 1: data and results ----
-    doc.addPage();
-    banda(`Repetidora ${p2(r.numero)}${r.datos?.modelo ? ' – ' + r.datos.modelo : ''}`, `${v.cliente || ''} – ${v.sitio || ''}`);
+  const MARGEN = { left: M, right: M, top: 12, bottom: 12 };
+  /** Visit data, observations and summary table. k scales the letters and the spacing. */
+  const datosVisita = (doc, k) => {
+    doc.autoTable({
+      startY: 27, theme: 'plain', styles: { fontSize: 10 * k, cellPadding: 1.4 * k },
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 30 }, 2: { fontStyle: 'bold', cellWidth: 30 } },
+      body: [['Cliente', v.cliente || '', 'Sitio', v.sitio || ''], ['Fecha', v.fecha || '', 'Técnico', v.tecnico || ''], ...(lista.length > 1 ? [['Repetidoras', String(lista.length), '', '']] : [])],
+      margin: MARGEN,
+    });
+    let y = doc.lastAutoTable.finalY + 3;
+    if (v.observaciones) {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10 * k); doc.text('Observaciones', M, y + 4);
+      doc.setFont('helvetica', 'normal');
+      const lines = doc.splitTextToSize(v.observaciones, W - 2 * M);
+      doc.text(lines, M, y + 4 + 5 * k);
+      y += 4 + (5 + lines.length * 4.5) * k;
+    }
+    const resumen = lista.map((r) => {
+      const { texto, estado } = roeMedidas(r);
+      const cambios = TRAMOS.filter((t) => r.tramos?.[t.n]?.accion === 'Cambiar').map((t) => `Tramo ${t.n}: ${r.tramos[t.n].nota || ''}`);
+      return [String(r.numero), r.datos?.modelo || '', r.datos?.serie || '', texto, estado, cambios.join('\n') || 'Ninguno'];
+    });
+    doc.autoTable({
+      startY: y + 3,
+      head: [['N.º', 'Modelo', 'S/N', 'ROE por tramo', 'Estado', 'Cambios pendientes']],
+      body: resumen,
+      styles: { fontSize: 9 * k, cellPadding: 1.6 * k }, headStyles: { fillColor: BLUE },
+      columnStyles: { 0: { cellWidth: 10 }, 3: { cellWidth: 62 } },
+      didParseCell: (d) => {
+        if (d.section !== 'body') return;
+        if (d.column.index === 4 && COLOR_EST[d.cell.raw]) { d.cell.styles.textColor = COLOR_EST[d.cell.raw]; d.cell.styles.fontStyle = 'bold'; }
+        if (d.column.index === 5 && d.cell.raw !== 'Ninguno') d.cell.styles.textColor = COLOR.rojo;
+      },
+      margin: MARGEN,
+    });
+  };
+  /** All the text of a repeater, from startY. */
+  const datosRepetidora = (doc, r, startY, k) => {
     const pares = [...DATOS.map((c) => [ETIQUETAS_REP[c], r.datos?.[c] || '']), ['Plantilla', r.plantilla?.url ? `${textoPlantilla(r.plantilla)}\nAbrir en Drive` : textoPlantilla(r.plantilla) || 'Sin plantilla']];
     const body = [];
     for (let i = 0; i < pares.length; i += 2) body.push([...pares[i], ...(pares[i + 1] || ['', ''])]);
@@ -215,9 +223,9 @@ export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
     const esPlantilla = (d) => d.section === 'body' && d.row.index === Math.floor(iP / 2) && d.column.index === (iP % 2 ? 3 : 1);
     const ancho = (W - 2 * M - 90) / 2;
     doc.autoTable({
-      startY: 27, theme: 'grid', body, styles: { fontSize: 9, cellPadding: 1.5 },
+      startY, theme: 'grid', body, styles: { fontSize: 9 * k, cellPadding: 1.5 * k },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 45, fillColor: SUAVE }, 1: { cellWidth: ancho }, 2: { fontStyle: 'bold', cellWidth: 45, fillColor: SUAVE }, 3: { cellWidth: ancho } },
-      margin: { left: M, right: M },
+      margin: MARGEN,
       didParseCell: (d) => { if (r.plantilla?.url && esPlantilla(d)) { d.cell.styles.textColor = BLUE; d.cell.styles.fontStyle = 'bold'; } },
       didDrawCell: (d) => { if (r.plantilla?.url && esPlantilla(d)) doc.link(d.cell.x, d.cell.y, d.cell.width, d.cell.height, { url: r.plantilla.url }); },
     });
@@ -236,7 +244,7 @@ export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
     doc.autoTable({
       startY: doc.lastAutoTable.finalY + 3, theme: 'grid',
       head: [['Medida', 'Directa (W)', 'Reflejada (W)', 'ROE', '% refl.', 'Estado']], body: filasP,
-      styles: { fontSize: 9, cellPadding: 1.4, halign: 'center', valign: 'middle' }, headStyles: { fillColor: BLUE },
+      styles: { fontSize: 9 * k, cellPadding: 1.4 * k, halign: 'center', valign: 'middle' }, headStyles: { fillColor: BLUE },
       columnStyles: { 0: { halign: 'left', cellWidth: 66 } },
       didParseCell: (d) => {
         if (d.section === 'body' && d.column.index === 5 && COLOR_EST[d.cell.raw]) {
@@ -245,14 +253,14 @@ export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
           d.cell.styles.fontStyle = 'bold';
         }
       },
-      margin: { left: M, right: M },
+      margin: MARGEN,
     });
     if (r.recomendaciones?.length) {
       doc.autoTable({
         startY: doc.lastAutoTable.finalY + 3, theme: 'grid',
         head: [['Recomendaciones']], body: r.recomendaciones.map((t) => [`• ${t}`]),
-        styles: { fontSize: 8.5, cellPadding: 1.3, textColor: [140, 30, 20] }, headStyles: { fillColor: COLOR.rojo, textColor: [255, 255, 255] },
-        margin: { left: M, right: M },
+        styles: { fontSize: 8.5 * k, cellPadding: 1.3 * k, textColor: [140, 30, 20] }, headStyles: { fillColor: COLOR.rojo, textColor: [255, 255, 255] },
+        margin: MARGEN,
       });
     }
 
@@ -269,69 +277,94 @@ export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
     doc.autoTable({
       startY: doc.lastAutoTable.finalY + 3, theme: 'grid',
       head: [['Tramo', 'Cable', 'Conectores', 'Impermeab.', 'Acción']], body: filasT,
-      styles: { fontSize: 9, cellPadding: { top: 1.6, bottom: 1.6, left: 8, right: 1.6 }, valign: 'middle' }, headStyles: { fillColor: BLUE, cellPadding: 1.6 },
-      columnStyles: { 0: { cellWidth: 62, cellPadding: 1.6 } },
+      styles: { fontSize: 9 * k, cellPadding: { top: 1.6 * k, bottom: 1.6 * k, left: 8, right: 1.6 * k }, valign: 'middle' }, headStyles: { fillColor: BLUE, cellPadding: 1.6 * k },
+      columnStyles: { 0: { cellWidth: 62, cellPadding: 1.6 * k } },
       didParseCell: (d) => { if (d.section === 'body' && d.column.index > 0 && d.cell.raw === 'N/A') d.cell.styles.textColor = [150, 150, 150]; },
       didDrawCell: (d) => {
         if (d.section !== 'body' || d.column.index === 0) return;
         const val = marcas[d.row.index]?.[d.column.index];
         if (val && MARCA[val]) dibujarMarca(doc, d.cell.x + 4, d.cell.y + d.cell.height / 2, ...MARCA[val]);
       },
-      margin: { left: M, right: M },
+      margin: MARGEN,
     });
     doc.autoTable({
       startY: doc.lastAutoTable.finalY + 3, theme: 'grid', body: [['Observaciones', r.observaciones || 'Sin observaciones']],
-      styles: { fontSize: 9, cellPadding: 1.5 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 45, fillColor: SUAVE } },
-      margin: { left: M, right: M },
+      styles: { fontSize: 9 * k, cellPadding: 1.5 * k }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 45, fillColor: SUAVE } },
+      margin: MARGEN,
     });
+  };
+  /** Draws with the largest letter that keeps the text in one page (it goes on to the next one if not even the smallest does). */
+  const enUnaHoja = (pintar) => {
+    for (const k of [1, 0.92, 0.84, 0.76]) {
+      const prueba = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+      pintar(prueba, k);
+      if (prueba.getNumberOfPages() === 1 || k === 0.76) { pintar(doc, k); return; }
+    }
+  };
 
-    // Equipment and optional photos present, 4 per row, in the space left.
-    const extra = FOTOS_REP.filter((f) => f.grupo !== 'prueba' && r.fotos?.[f.uso]);
-    if (extra.length) {
-      // Fit the photos in the space left above the footer: more per row when there is little room.
-      const gap = 3;
-      const top = doc.lastAutoTable.finalY + 4;
-      const libre = H - 12 - top;
-      let cols = 4, ch = 0;
-      for (; cols <= 7; cols++) {
-        const filas = Math.ceil(extra.length / cols);
-        ch = Math.min(60, libre / filas - 7, (((W - 2 * M - gap * (cols - 1)) / cols) * 4) / 3);
-        if (ch >= 24) break;
-      }
-      cols = Math.min(cols, 7);
-      const cw = (W - 2 * M - gap * (cols - 1)) / cols;
-      if (ch >= 15) for (const [k, f] of extra.entries()) {
-        await foto(fotos.get(r.fotos[f.uso]), M + (k % cols) * (cw + gap), top + Math.floor(k / cols) * (ch + 7), cw, ch, f.titulo);
+  // One repeater per visit is the usual case: all its text goes in the first page.
+  banda('Mantenimiento de repetidoras', v.fecha || '');
+  if (lista.length === 1) enUnaHoja((d, k) => { datosVisita(d, k); datosRepetidora(d, lista[0], d.lastAutoTable.finalY + 3, k); });
+  else datosVisita(doc, 1);
+
+  for (const r of lista) {
+    const lugar = `${v.cliente || ''} – ${v.sitio || ''}`;
+    if (lista.length > 1) {
+      doc.addPage();
+      banda(`Repetidora ${p2(r.numero)}${r.datos?.modelo ? ' – ' + r.datos.modelo : ''}`, lugar);
+      enUnaHoja((d, k) => datosRepetidora(d, r, 27, k));
+    }
+    const top = 27, gap = 3, bajo = H - 12;
+
+    // ---- equipment photos, as large as they fit ----
+    const equipo = FOTOS_REP.filter((f) => f.grupo !== 'prueba' && fotos.get(r.fotos?.[f.uso]));
+    if (equipo.length) {
+      doc.addPage();
+      banda(`Repetidora ${p2(r.numero)} – Fotos del equipo`, lugar);
+      const medidasCon = (cols) => {
+        const cw = (W - 2 * M - gap * (cols - 1)) / cols;
+        return { cols, cw, ch: Math.min((cw * 4) / 3, (bajo - top) / Math.ceil(equipo.length / cols) - 8) };
+      };
+      const { cols, cw, ch } = [2, 3, 4].map(medidasCon).reduce((a, b) => (b.ch > a.ch ? b : a));
+      for (const [k, f] of equipo.entries()) {
+        await foto(fotos.get(r.fotos[f.uso]), M + (k % cols) * (cw + gap), top + Math.floor(k / cols) * (ch + 8), cw, ch, f.titulo);
       }
     }
 
-    // ---- page 2: wattmeter photos, one row per point (dummy load, then system) ----
+    // ---- wattmeter photos: per point, those with the dummy load and those with the system ----
+    const fotoDe = (p, m, suf) => fotos.get(r.fotos?.[`p${p.n}${m}${suf}`]);
+    const conFotos = (p) => ['c', 's'].filter((m) => fotoDe(p, m, 'd') || fotoDe(p, m, 'r'));
+    const filas = PUNTOS.filter((p) => conFotos(p).length).length;
+    if (!filas) continue;
     doc.addPage();
-    banda(`Repetidora ${p2(r.numero)} – Pruebas de potencia`, `${v.cliente || ''} – ${v.sitio || ''}`);
-    const top = 27, gap = 3;
-    const rh = (H - top - 12) / PUNTOS.length;
-    const ph = rh - 13;
-    const w = (x) => (x == null ? 'sin lectura' : `${txtW(x)} W`);
-    for (const [k, p] of PUNTOS.entries()) {
-      const y0 = top + k * rh;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...BLUE);
-      doc.text(`Punto ${p.n} · ${p.nombre}`, M, y0 + 3);
+    banda(`Repetidora ${p2(r.numero)} – Pruebas de potencia`, lugar);
+    const ALTO_SIN = 14; // a point without photos only takes its title and a note
+    const rh = (bajo - top - ALTO_SIN * (PUNTOS.length - filas)) / filas;
+    let y0 = top;
+    for (const p of PUNTOS) {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...BLUE);
+      doc.text(`Punto ${p.n}`, M, y0 + 3);
       doc.setTextColor(20, 20, 20);
-      const medidas = ['c', 's'].filter((m) => !sinMedir(r, p.n, m));
-      if (!medidas.length) {
-        doc.setFont('helvetica', 'italic'); doc.setFontSize(9); doc.setTextColor(130, 130, 130);
-        doc.text('No se midió este punto.', M, y0 + 9);
-        doc.setTextColor(20, 20, 20);
-        continue;
-      }
-      const celdas = medidas.flatMap((m) => [[m, 'pd', 'd'], [m, 'pr', 'r']]);
-      const cw = (W - 2 * M - gap * (celdas.length - 1)) / celdas.length;
-      for (const [j, [m, tipo, suf]] of celdas.entries()) {
+      const grupos = conFotos(p);
+      const nota = ['c', 's'].filter((m) => !grupos.includes(m))
+        .map((m) => (sinMedir(r, p.n, m) ? (m === 'c' ? 'Sin prueba con carga fantasma' : `${sinFlecha(p.sistema)}: no se midió`) : `${sinFlecha(medida(p, m))}: sin fotos`));
+      const textoNota = ['c', 's'].every((m) => sinMedir(r, p.n, m)) ? 'No se midió este punto.' : nota.join('   ·   ');
+      if (textoNota) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(130, 130, 130); doc.text(textoNota, M + 20, y0 + 3); doc.setTextColor(20, 20, 20); }
+      if (!grupos.length) { y0 += ALTO_SIN; continue; }
+      const sep = 6;
+      const gw = (W - 2 * M - sep * (grupos.length - 1)) / grupos.length;
+      const cw = (gw - gap) / 2;
+      const ch = Math.min(rh - 20, (cw * 4) / 3);
+      for (const [g, m] of grupos.entries()) {
+        const x = M + g * (gw + sep);
+        tituloTramo(doc, medida(p, m), x, y0 + 9.5);
         const l = lectura(r, p.n, m);
-        const quien = m === 'c' ? 'Carga' : (p.n === 3 ? 'Antena' : p.n === 2 ? 'Polyphaser' : 'Duplexor');
-        await foto(fotos.get(r.fotos?.[`p${p.n}${m}${suf}`]), M + j * (cw + gap), y0 + 5, cw, ph, `${quien} · ${tipo === 'pd' ? 'Directa' : 'Reflejada'}: ${w(l[tipo])}`);
+        for (const [j, [tipo, suf, nom]] of [['pd', 'd', 'Directa'], ['pr', 'r', 'Reflejada']].entries()) {
+          const b = fotoDe(p, m, suf);
+          if (b) await foto(b, x + j * (cw + gap), y0 + 12, cw, ch, `${nom}: ${l[tipo] == null ? 'sin lectura' : `${txtW(l[tipo])} W`}`);
+        }
       }
-      if (!medidas.includes('c')) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(130, 130, 130); doc.text('Sin prueba con carga fantasma', W - M, y0 + 3, { align: 'right' }); doc.setTextColor(20, 20, 20); }
+      y0 += Math.min(rh, ch + 28); // points close together when there are few
     }
   }
 
