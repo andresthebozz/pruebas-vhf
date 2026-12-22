@@ -19,7 +19,7 @@ export const AYUDA_SELECTOR = { pd: 'FWD · escala 50 W', pr: 'REV · escala 5 W
 export const FOTOS_REP = [
   { uso: 'frontal', titulo: 'Frontal', obligatoria: true, grupo: 'equipo', campos: [] },
   { uso: 'etiqueta', titulo: 'Etiqueta', obligatoria: true, grupo: 'equipo', campos: ['modelo', 'serie'] },
-  { uso: 'versiones', titulo: 'Versiones (pantalla del CPS)', obligatoria: false, grupo: 'equipo', campos: ['firmware', 'codeplug'] },
+  { uso: 'versiones', titulo: 'Versiones (pantalla RDAC)', obligatoria: false, grupo: 'equipo', campos: ['firmware', 'codeplug'] },
   { uso: 'fuente', titulo: 'Fuente con multímetro', obligatoria: false, grupo: 'equipo', campos: ['voltajeFuente'] },
   ...PUNTOS.flatMap((p) => ['c', 's'].flatMap((m) => [
     { uso: `p${p.n}${m}d`, titulo: `${medida(p, m)} · directa`, obligatoria: m === 's', grupo: 'prueba', punto: p.n, medida: m, tipo: 'pd', campos: [] },
