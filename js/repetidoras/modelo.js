@@ -116,6 +116,17 @@ export function lectura(rep, n, m) {
 }
 
 /**
+ * The measurement was not made: no readings, or 0 W / 0 W typed to be able to save, with no photo.
+ * With its photo, 0 W is a real reading.
+ */
+export function sinMedir(rep, n, m) {
+  const { pd, pr } = lectura(rep, n, m);
+  return !pd && !pr && !rep.fotos?.[`p${n}${m}d`] && !rep.fotos?.[`p${n}${m}r`];
+}
+/** What the diagnosis and the report say of a point without its system measurement. */
+export const avisoSinMedir = (p) => `${p.sistema}: sin medir. Falta esta prueba para saber el estado de ese tramo.`;
+
+/**
  * Insertion loss of the element before point n (2: duplexer, 3: polyphaser): from the dummy-load
  * readings when both exist, else from the system readings. {db, con: 'carga'|'sistema'} or null.
  */
@@ -147,6 +158,7 @@ export function diagnostico(rep) {
   for (const p of PUNTOS) for (const m of ['c', 's']) {
     const { pd, pr } = lectura(rep, p.n, m);
     const nom = medida(p, m);
+    if (sinMedir(rep, p.n, m)) { if (m === 's' && pd === 0) add('amarillo', avisoSinMedir(p)); continue; }
     if (pd != null && pd > 50) add('amarillo', `${nom}: directa de ${w(pd)}. Pase el selector a la escala de 150 W para leerla bien.`);
     else if (pd != null && pd < 5) add('amarillo', `${nom}: directa de ${w(pd)}, muy baja. Verifique el selector en FWD y la escala de 50 W, y que la repetidora esté transmitiendo.`);
     if (pr != null && pr > 5) add('amarillo', `${nom}: reflejada de ${w(pr)}. Pase a la escala de 15 W (o 50 W) para leerla y revise conexiones.`);
@@ -171,7 +183,7 @@ export function diagnostico(rep) {
   // Same point: forward power drops when the system is connected instead of the dummy load.
   for (const p of PUNTOS) {
     const c = lectura(rep, p.n, 'c').pd, s = lectura(rep, p.n, 's').pd;
-    if (c > 0 && s != null && s < c * (1 - LIMITES.caidaConectar)) add('rojo', `${p.nombre}: la directa baja de ${w(c)} (carga) a ${w(s)} (sistema). Verifique que el conector esté bien apretado; cambie el latiguillo y repita.`);
+    if (c > 0 && s != null && !sinMedir(rep, p.n, 's') && s < c * (1 - LIMITES.caidaConectar)) add('rojo', `${p.nombre}: la directa baja de ${w(c)} (carga) a ${w(s)} (sistema). Verifique que el conector esté bien apretado; cambie el latiguillo y repita.`);
   }
   // Where the high SWR starts: each system reading includes everything after it.
   const malo = PUNTOS.map((p) => { const { pd, pr } = lectura(rep, p.n, 's'); const { roe } = calcPunto(pd, pr); return roe == null ? null : semaforoRoe(roe) !== 'Bueno'; });

@@ -4,7 +4,7 @@ import { loadJsPDF, loadExcelJS, blobToDataURL, imageSize } from '../reports/lib
 import { resizeImage } from '../camera.js';
 import { textoPlantilla } from '../radios/informe.js';
 import { MARCA } from '../radios/modelo.js';
-import { FOTOS_REP, ETIQUETAS_REP, PUNTOS, TRAMOS, lectura, medida, calcPunto, semaforoRoe, perdidaElemento, faltaCarga, textoRoe } from './modelo.js';
+import { FOTOS_REP, ETIQUETAS_REP, PUNTOS, TRAMOS, lectura, medida, calcPunto, semaforoRoe, perdidaElemento, textoRoe, sinMedir, avisoSinMedir } from './modelo.js';
 
 const BLUE = [11, 87, 208];
 const SUAVE = [238, 243, 252];
@@ -15,12 +15,33 @@ const COL_DATOS = { modelo: 'Modelo', serie: 'S/N', firmware: 'Firmware', codepl
 const p2 = (n) => String(n).padStart(2, '0');
 const limpiarNombre = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60);
 const ordenar = (reps) => [...reps].sort((a, b) => (a.numero || 0) - (b.numero || 0));
-/** Helvetica in jsPDF has no arrow glyph: "A → B" is written "A - B". */
-const sinFlecha = (s) => String(s).replace(/\s*\u2192\s*/g, ' - ');
+/**
+ * Text that jsPDF's Helvetica can write. One character it lacks (an arrow, an emoji) makes the whole
+ * line come out spaced and past its box: "A → B" is written "A - B" and unknown characters are dropped.
+ */
+const sinFlecha = (s) => String(s).replace(/[ \t]*\u2192[ \t]*/g, ' - ').replace(/∞/g, 'infinita').replace(/≥/g, '>=').replace(/≤/g, '<=')
+  .normalize('NFC').replace(/ ?[^\n\x20-\x7E\xA0-\xFF–—•…‘’“”€]/g, '');
+/** The same for every text inside a record. */
+const limpio = (o) => (typeof o === 'string' ? sinFlecha(o) : Array.isArray(o) ? o.map(limpio)
+  : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, x]) => [k, limpio(x)])) : o);
 const coma = (x, d) => x.toFixed(d).replace('.', ',');
 const roeHoja = (roe) => (roe == null ? '' : roe === Infinity ? '∞' : roe.toFixed(2)); // same text as the server's sheet
-/** The dummy-load measurement of a point has a reading or a photo. */
-const hayCarga = (rep, n) => { const { pd, pr } = lectura(rep, n, 'c'); return pd != null || pr != null || !!(rep.fotos?.[`p${n}cd`] || rep.fotos?.[`p${n}cr`]); };
+const hayCarga = (rep, n) => !sinMedir(rep, n, 'c');
+/** Saved recommendations, without those about measurements not made; those say only that they are missing. */
+function recomendacionesDe(r) {
+  const no = PUNTOS.flatMap((p) => ['c', 's'].filter((m) => sinMedir(r, p.n, m)).map((m) => `${medida(p, m)}:`));
+  return [...(r.recomendaciones || []).filter((t) => !no.some((x) => t.startsWith(x))),
+    ...PUNTOS.filter((p) => sinMedir(r, p.n, 's')).map(avisoSinMedir)];
+}
+/** For the cover: SWR of every point with the system connected, and the worst state among those measured. */
+export function roeMedidas(r) {
+  const roes = PUNTOS.map((p) => { const { pd, pr } = lectura(r, p.n, 's'); return calcPunto(pd, pr).roe; });
+  const medidos = roes.filter((x) => x != null);
+  return {
+    texto: PUNTOS.map((p, k) => `${sinFlecha(p.sistema)}: ${roes[k] == null ? (sinMedir(r, p.n, 's') ? 'no se midió' : '—') : sinFlecha(textoRoe(roes[k]))}`).join('\n'),
+    estado: medidos.length ? semaforoRoe(Math.max(...medidos)) : '—',
+  };
+}
 const txtW = (x) => (x == null ? '—' : coma(x, x % 1 ? (Math.round(x * 10) === x * 10 ? 1 : 2) : 0));
 
 /** "Mantenimiento de repetidoras – <cliente> – <sitio> – <fecha>.<ext>" */
@@ -48,7 +69,7 @@ export function filasRepetidoras(reps) {
       const e = r.tramos?.[t.n] || {};
       fila.push(...t.items.map((it) => e[it.campo] || ''), e.accion || '', e.accion === 'Cambiar' ? e.nota || '' : '');
     }
-    fila.push((r.recomendaciones || []).join('\n'), r.observaciones || '', textoPlantilla(r.plantilla), ...FOTOS_REP.map((f) => r.enlaces?.[f.uso] || ''));
+    fila.push(recomendacionesDe(r).join('\n'), r.observaciones || '', textoPlantilla(r.plantilla), ...FOTOS_REP.map((f) => r.enlaces?.[f.uso] || ''));
     return fila;
   });
   return [head, ...filas];
@@ -107,13 +128,14 @@ function dibujarMarca(doc, cx, cy, color, marca) {
 }
 
 /** PDF of the visit. fotos: Map(mediaId → Blob). */
-export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
+export async function pdfVisitaRep({ visita, repetidoras, fotos }) {
+  const v = limpio(visita);
   const JsPDF = await loadJsPDF();
   const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 12;
-  const lista = ordenar(repetidoras);
+  const lista = ordenar(repetidoras).map((r) => limpio({ ...r, recomendaciones: recomendacionesDe(r) }));
   const logoBlob = await logo();
   const logoData = logoBlob ? await blobToDataURL(logoBlob) : null;
   const logoSize = logoBlob ? await imageSize(logoBlob) : null;
@@ -164,16 +186,16 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
     y += 9 + lines.length * 4.5;
   }
   const resumen = lista.map((r) => {
-    const { pd, pr } = lectura(r, 3, 's');
-    const { roe } = calcPunto(pd, pr);
+    const { texto, estado } = roeMedidas(r);
     const cambios = TRAMOS.filter((t) => r.tramos?.[t.n]?.accion === 'Cambiar').map((t) => `Tramo ${t.n}: ${r.tramos[t.n].nota || ''}`);
-    return [String(r.numero), r.datos?.modelo || '', r.datos?.serie || '', textoRoe(roe), semaforoRoe(roe), cambios.join('\n') || 'Ninguno'];
+    return [String(r.numero), r.datos?.modelo || '', r.datos?.serie || '', texto, estado, cambios.join('\n') || 'Ninguno'];
   });
   doc.autoTable({
     startY: y + 3,
-    head: [['N.º', 'Modelo', 'S/N', 'ROE hacia la antena', 'Estado', 'Cambios pendientes']],
+    head: [['N.º', 'Modelo', 'S/N', 'ROE por tramo', 'Estado (el peor)', 'Cambios pendientes']],
     body: resumen,
     styles: { fontSize: 9, cellPadding: 1.6 }, headStyles: { fillColor: BLUE },
+    columnStyles: { 0: { cellWidth: 10 }, 3: { cellWidth: 62 } },
     didParseCell: (d) => {
       if (d.section !== 'body') return;
       if (d.column.index === 4 && COLOR_EST[d.cell.raw]) { d.cell.styles.textColor = COLOR_EST[d.cell.raw]; d.cell.styles.fontStyle = 'bold'; }
@@ -204,9 +226,10 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
     const filasP = [];
     for (const p of PUNTOS) for (const m of ['c', 's']) {
       if (m === 'c' && !hayCarga(r, p.n)) { filasP.push([sinFlecha(p.carga), { content: 'Sin prueba con carga fantasma', colSpan: 5, styles: { textColor: [130, 130, 130], fontStyle: 'italic' } }]); continue; }
+      if (sinMedir(r, p.n, m)) { filasP.push([sinFlecha(medida(p, m)), { content: 'No se midió', colSpan: 5, styles: { textColor: [130, 130, 130], fontStyle: 'italic' } }]); continue; }
       const { pd, pr } = lectura(r, p.n, m);
       const { roe, pct } = calcPunto(pd, pr);
-      filasP.push([sinFlecha(medida(p, m)), txtW(pd), txtW(pr), textoRoe(roe), pct == null ? '—' : `${coma(pct, 1)} %`, semaforoRoe(roe) || '—']);
+      filasP.push([sinFlecha(medida(p, m)), txtW(pd), txtW(pr), sinFlecha(textoRoe(roe)), pct == null ? '—' : `${coma(pct, 1)} %`, semaforoRoe(roe) || '—']);
     }
     const perTxt = [[2, 'duplexor'], [3, 'polyphaser']].map(([n, nom]) => { const per = perdidaElemento(r, n); return `Pérdida del ${nom}: ${per ? `${coma(per.db, 2)} dB (con ${per.con === 'carga' ? 'carga fantasma' : 'el sistema'})` : '—'}`; }).join('    ·    ');
     filasP.push([{ content: perTxt, colSpan: 6, styles: { fontStyle: 'bold', halign: 'left', fillColor: SUAVE } }]);
@@ -294,7 +317,13 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...BLUE);
       doc.text(`Punto ${p.n} · ${p.nombre}`, M, y0 + 3);
       doc.setTextColor(20, 20, 20);
-      const medidas = hayCarga(r, p.n) ? ['c', 's'] : ['s'];
+      const medidas = ['c', 's'].filter((m) => !sinMedir(r, p.n, m));
+      if (!medidas.length) {
+        doc.setFont('helvetica', 'italic'); doc.setFontSize(9); doc.setTextColor(130, 130, 130);
+        doc.text('No se midió este punto.', M, y0 + 9);
+        doc.setTextColor(20, 20, 20);
+        continue;
+      }
       const celdas = medidas.flatMap((m) => [[m, 'pd', 'd'], [m, 'pr', 'r']]);
       const cw = (W - 2 * M - gap * (celdas.length - 1)) / celdas.length;
       for (const [j, [m, tipo, suf]] of celdas.entries()) {
@@ -302,7 +331,7 @@ export async function pdfVisitaRep({ visita: v, repetidoras, fotos }) {
         const quien = m === 'c' ? 'Carga' : (p.n === 3 ? 'Antena' : p.n === 2 ? 'Polyphaser' : 'Duplexor');
         await foto(fotos.get(r.fotos?.[`p${p.n}${m}${suf}`]), M + j * (cw + gap), y0 + 5, cw, ph, `${quien} · ${tipo === 'pd' ? 'Directa' : 'Reflejada'}: ${w(l[tipo])}`);
       }
-      if (medidas.length === 1) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(130, 130, 130); doc.text('Sin prueba con carga fantasma', W - M, y0 + 3, { align: 'right' }); doc.setTextColor(20, 20, 20); }
+      if (!medidas.includes('c')) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(130, 130, 130); doc.text('Sin prueba con carga fantasma', W - M, y0 + 3, { align: 'right' }); doc.setTextColor(20, 20, 20); }
     }
   }
 
