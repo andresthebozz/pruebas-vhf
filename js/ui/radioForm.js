@@ -5,6 +5,7 @@ import { get, put, del } from '../db.js';
 import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, valorVerif, MARCA, ponerFoto, faltantesRadio, faltaVerificacion, camposVacios, avisoBateria } from '../radios/modelo.js';
 import { addFotoRadio, addPlantilla, saveRadio, quitarFotoAnterior } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
+import { datosDeFoto, avisoOriginal } from '../exif.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { ubicacionBreve } from '../gps.js';
 import { syncSoon } from '../sync.js';
@@ -69,13 +70,14 @@ export async function mount(el, { id, rid }) {
       return field(ETIQUETAS[c], i);
     });
     const tomar = async (desdeGaleria) => {
-      gps.refrescar();
+      if (!desdeGaleria) gps.refrescar();
       const file = desdeGaleria ? (await pickFromGallery()).find((x) => x.type.startsWith('image/')) : await capturePhoto();
       if (!file) return;
-      const fecha = new Date();
-      const loc = ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null;
+      const { fecha, loc } = await datosDeFoto(file, { desdeGaleria, ultimo, frescoMs: GPS_FRESCO_MS });
+      const sinDatos = desdeGaleria && avisoOriginal({ fecha, loc });
+      if (sinDatos) toast(sinDatos);
       const anterior = radio.fotos[f.uso] && (await get('media', radio.fotos[f.uso]));
-      const rec = await addFotoRadio(radio, f.uso, file, { fecha: fecha.toISOString(), loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Radio ${p2(radio.numero)} · ${f.titulo}`] });
+      const rec = await addFotoRadio(radio, f.uso, file, { fecha, loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Radio ${p2(radio.numero)} · ${f.titulo}`] });
       ponerFoto(radio, f.uso, rec.id);
       confirmar.checked = false;
       await quitarFotoAnterior(anterior);

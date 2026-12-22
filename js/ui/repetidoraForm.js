@@ -11,6 +11,7 @@ import {
 import { MARCA } from '../radios/modelo.js';
 import { addFotoRep, addPlantillaRep, saveRepetidora, quitarFotoAnterior } from '../store.js';
 import { capturePhoto, pickFromGallery, pickAnyFile } from '../camera.js';
+import { datosDeFoto, avisoOriginal } from '../exif.js';
 import { procesarPendientes, onFotoLista } from '../marcador.js';
 import { ubicacionBreve } from '../gps.js';
 import { syncSoon } from '../sync.js';
@@ -89,13 +90,14 @@ export async function mount(el, { id, rid }) {
     const caja = h('div.thumbs', {});
     cajas[uso] = caja;
     const tomar = async (desdeGaleria) => {
-      gps.refrescar();
+      if (!desdeGaleria) gps.refrescar();
       const file = desdeGaleria ? (await pickFromGallery()).find((x) => x.type.startsWith('image/')) : await capturePhoto();
       if (!file) return;
-      const fecha = new Date();
-      const loc = ultimo && fecha - ultimo.t < GPS_FRESCO_MS ? { lat: ultimo.lat, lon: ultimo.lon, alt: ultimo.alt } : null;
+      const { fecha, loc } = await datosDeFoto(file, { desdeGaleria, ultimo, frescoMs: GPS_FRESCO_MS });
+      const sinDatos = desdeGaleria && avisoOriginal({ fecha, loc });
+      if (sinDatos) toast(sinDatos);
       const anterior = rep.fotos[uso] && (await get('media', rep.fotos[uso]));
-      const rec = await addFotoRep(rep, uso, file, { fecha: fecha.toISOString(), loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Repetidora ${p2(rep.numero)} · ${f.titulo}`] });
+      const rec = await addFotoRep(rep, uso, file, { fecha, loc, lugar: `${v.cliente} - ${v.sitio}`, extra: [`Repetidora ${p2(rep.numero)} · ${f.titulo}`] });
       ponerFotoRep(rep, uso, rec.id);
       confirmar.checked = false;
       await quitarFotoAnterior(anterior);

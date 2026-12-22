@@ -92,10 +92,10 @@ export async function stampPhoto(blob, lines, quality = 0.85) {
   return canvasToBlob(c, quality);
 }
 
-/** Lines for the SDT stamp: date, coordinates (or "sin ubicación"), altitude, place and extras. */
+/** Lines for the SDT stamp: date (null: gallery photo without it), coordinates (or "sin ubicación"), altitude, place and extras. */
 export function sdtLines({ fecha, loc, lugar, extra = [] }) {
   const d = fecha;
-  const lines = [`${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`];
+  const lines = [d ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}` : 'fecha original no disponible'];
   if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
     lines.push(`${formatDMS(loc.lat, 'lat')}  ${formatDMS(loc.lon, 'lon')}`);
     lines.push(`Alt: ${Number.isFinite(loc.alt) ? Math.round(loc.alt) + ' m' : '—'}`);

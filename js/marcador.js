@@ -14,7 +14,7 @@ export async function marcarFoto(rec) {
   const { fecha, loc, lugar, nota, extra } = rec.marcar;
   const sitio = loc ? await reverseGeocode(loc.lat, loc.lon) : null;
   const blob = await resizeImage(rec.blob, 1600, 0.85);
-  return stampSDT(blob, sdtLines({ fecha: new Date(fecha), loc, lugar, extra: [...(extra || [nota]), sitio] }), { logo: await loadLogo() });
+  return stampSDT(blob, sdtLines({ fecha: fecha ? new Date(fecha) : null, loc, lugar, extra: [...(extra || [nota]), sitio] }), { logo: await loadLogo() });
 }
 
 let running = null;
