@@ -83,6 +83,47 @@ export async function confirmarPendientes(el) {
   return true;
 }
 
+/**
+ * Opens a photo full screen, to read what it shows. A tap zooms in on that spot (and out again);
+ * the zoomed photo moves with the finger, and − / + change the size.
+ */
+export function verImagen(blob, titulo = 'Foto') {
+  const url = URL.createObjectURL(blob);
+  let nivel = 1;
+  const img = h('img', { src: url, alt: titulo });
+  const caja = h('div.visor-caja', {}, img);
+  const ajustar = (n, fx = 0.5, fy = 0.5) => { // fx, fy: spot of the photo (0–1) to leave in the centre
+    nivel = Math.min(6, Math.max(1, n));
+    const base = Math.min(caja.clientWidth, caja.clientHeight * ((img.naturalWidth / img.naturalHeight) || 1));
+    img.style.width = `${Math.round(base * nivel)}px`;
+    caja.scrollLeft = img.offsetWidth * fx - caja.clientWidth / 2;
+    caja.scrollTop = img.offsetHeight * fy - caja.clientHeight / 2;
+  };
+  const centro = () => [(caja.scrollLeft + caja.clientWidth / 2) / img.offsetWidth, (caja.scrollTop + caja.clientHeight / 2) / img.offsetHeight].map((x) => Math.min(1, Math.max(0, x || 0)));
+  img.onload = () => ajustar(1);
+  img.onclick = (e) => {
+    const r = img.getBoundingClientRect();
+    ajustar(nivel > 1 ? 1 : 3, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  };
+  const cerrar = () => dlg.close();
+  const girar = () => ajustar(nivel, ...centro());
+  const dlg = h('dialog.visor', { 'aria-label': titulo },
+    caja,
+    h('div.visor-barra', {},
+      h('button.btn', { type: 'button', 'aria-label': 'Alejar', onclick: () => ajustar(nivel / 1.5, ...centro()) }, '−'),
+      h('button.btn', { type: 'button', 'aria-label': 'Acercar', onclick: () => ajustar(nivel * 1.5, ...centro()) }, '+'),
+      h('button.btn.primary', { type: 'button', onclick: cerrar }, 'Cerrar')));
+  dlg.addEventListener('close', () => {
+    window.removeEventListener('hashchange', cerrar); window.removeEventListener('resize', girar);
+    URL.revokeObjectURL(url); dlg.remove();
+  });
+  window.addEventListener('hashchange', cerrar);
+  window.addEventListener('resize', girar);
+  document.body.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
+
 export function dot(color) {
   return h('span.dot', { style: { background: `var(--${color})` } });
 }

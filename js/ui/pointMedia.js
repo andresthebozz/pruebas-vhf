@@ -1,5 +1,5 @@
 // Fotos y videos del punto (plugged into pointForm via attach(ctx)).
-import { h, toast, confirmDialog } from './components.js';
+import { h, toast, confirmDialog, verImagen } from './components.js';
 import { put, get, del } from '../db.js';
 import { uuid } from '../model.js';
 import { capturePhoto, captureVideo, pickFromGallery, resizeImage, sdtLines, stampSDT, loadLogo, mediaName, reverseGeocode } from '../camera.js';
@@ -62,7 +62,7 @@ export function attach({ test, point, mediaBox }) {
     thumbs.replaceChildren(...recs.map((rec) => {
       const url = URL.createObjectURL(rec.blob);
       const esVideo = rec.mime.startsWith('video');
-      const media = esVideo ? h('video', { src: url, muted: true, playsinline: true }) : h('img', { src: url, alt: rec.name });
+      const media = esVideo ? h('video', { src: url, muted: true, playsinline: true }) : h('img', { src: url, alt: rec.name, onclick: () => verImagen(rec.blob, TITULO[usoDe(rec)] || 'Foto') });
       const uso = usoDe(rec);
       let pie = h('figcaption', {}, esVideo ? 'Video' : TITULO[uso] || 'Foto');
       if (!esVideo && uso && !rec.uploaded) {
@@ -92,10 +92,10 @@ export function attach({ test, point, mediaBox }) {
       h('div.thumbs', {}, ...USOS_INFORME.map(({ uso, titulo }) => {
         const f = elegidas.find((x) => x.uso === uso);
         return f
-          ? h('figure', {}, h('img', { src: URL.createObjectURL(f.m.blob || new Blob()), alt: titulo }), h('figcaption', {}, titulo))
+          ? h('figure', {}, h('img', { src: URL.createObjectURL(f.m.blob || new Blob()), alt: titulo, onclick: () => f.m.blob && verImagen(f.m.blob, titulo) }), h('figcaption', {}, titulo))
           : h('figure.falta', {}, h('div.falta-foto', {}, 'Falta'), h('figcaption', {}, titulo));
       })),
-      h('div.muted', {}, 'Si una foto quedó en el lugar equivocado, cámbiela con la lista debajo de cada foto.'));
+      h('div.muted', {}, 'Toque una foto para ampliarla. Si una quedó en el lugar equivocado, cámbiela con la lista debajo de cada foto.'));
   };
   const refrescar = () => { renderThumbs(); renderInforme(); };
   window.addEventListener(AVISO, refrescar);

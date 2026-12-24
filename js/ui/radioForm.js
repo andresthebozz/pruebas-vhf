@@ -1,6 +1,6 @@
 // One radio of a Mantenimiento de radios visit: its 7 photos (each fills its data),
 // confirmation of the data, and the cloned template (can be uploaded later, also from a computer).
-import { h, fill, setTitle, field, toast, confirmDialog } from './components.js';
+import { h, fill, setTitle, field, toast, confirmDialog, verImagen } from './components.js';
 import { get, put, del } from '../db.js';
 import { FOTOS_RADIO, ETIQUETAS, VERIFICACION, valorVerif, MARCA, ponerFoto, faltantesRadio, faltaVerificacion, camposVacios, avisoBateria } from '../radios/modelo.js';
 import { addFotoRadio, addPlantilla, saveRadio, quitarFotoAnterior } from '../store.js';
@@ -19,7 +19,7 @@ function miniatura(rec) {
   if (!rec.blob) return h('a.muted', { href: rec.url, target: '_blank', rel: 'noopener' }, 'En Drive ✓ (ver)');
   const url = URL.createObjectURL(rec.blob);
   return h('figure', {},
-    h('img', { src: url, alt: rec.name, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
+    h('img', { src: url, alt: rec.name, onclick: () => verImagen(rec.blob, rec.name), onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
     h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
 }
 

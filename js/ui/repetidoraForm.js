@@ -1,7 +1,7 @@
 // One repeater of a Mantenimiento de repetidoras visit: equipment photos and data, power tests in
 // pairs per point (dummy load / system, with SWR traffic light and losses), what to check (live),
 // state of the 3 cable sections, optional photos, observations and template.
-import { h, fill, setTitle, field, toast, confirmDialog, confirmarPendientes } from './components.js';
+import { h, fill, setTitle, field, toast, confirmDialog, confirmarPendientes, verImagen } from './components.js';
 import { get, put } from '../db.js';
 import {
   FOTOS_REP, ETIQUETAS_REP, EJEMPLOS, NUMERICOS, DATOS_TECNICOS, PUNTOS, TRAMOS, ESTADO, ACCION, AYUDA_SELECTOR,
@@ -27,7 +27,7 @@ function miniatura(rec) {
   if (!rec.blob) return h('a.muted', { href: rec.url, target: '_blank', rel: 'noopener' }, 'En Drive ✓ (ver)');
   const url = URL.createObjectURL(rec.blob);
   return h('figure', {},
-    h('img', { src: url, alt: rec.name, onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
+    h('img', { src: url, alt: rec.name, onclick: () => verImagen(rec.blob, rec.name), onload: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }),
     h('figcaption', {}, rec.marcar ? 'Poniendo marca…' : rec.uploaded ? 'En Drive ✓' : 'Por subir'));
 }
 

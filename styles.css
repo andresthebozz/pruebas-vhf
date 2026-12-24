@@ -116,6 +116,13 @@ input.pendiente { background: #fff6d6; border-color: var(--amarillo); }
 dialog { border: 0; border-radius: var(--radius); padding: 18px; max-width: 92vw; width: 420px; }
 dialog::backdrop { background: rgba(0,0,0,.45); }
 dialog .row { margin-top: 14px; }
+.thumbs img { cursor: zoom-in; }
+dialog.visor { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: #000; }
+dialog.visor[open] { display: flex; flex-direction: column; }
+.visor-caja { flex: 1; min-height: 0; overflow: auto; display: flex; }
+.visor-caja img { margin: auto; flex: none; max-width: none; height: auto; display: block; }
+.visor-barra { display: flex; gap: 10px; justify-content: center; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+.visor-barra .btn { min-width: 64px; }
 .error { color: var(--rojo); font-size: 14px; font-weight: 600; margin-top: 4px; }
 .meas-card h3 { margin: 0 0 8px; font-size: 17px; }
 .dbm-line { display: flex; gap: 8px; align-items: center; }
