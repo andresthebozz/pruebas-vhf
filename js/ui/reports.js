@@ -72,8 +72,8 @@ async function detailView(el, id, preferDrive) {
   };
   const sincronizar = async () => {
     status.textContent = 'Sincronizando…';
-    const r = await syncAll();
-    status.textContent = r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir` : 'Todo está en Drive');
+    const r = await syncAll({ todo: true });
+    status.textContent = r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir. ${r.motivo || ''}` : 'Todo está en Drive');
   };
   const abrirDrive = async () => {
     try {

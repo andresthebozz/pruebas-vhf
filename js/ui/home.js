@@ -14,6 +14,8 @@ export async function mount(el) {
   tests.sort((a, b) => (b.creado || '').localeCompare(a.creado || ''));
 
   const pend = queue.length;
+  const fallo = queue.filter((q) => q.lastError).sort((a, b) => (b.nextTry || 0) - (a.nextTry || 0))[0];
+  const avance = h('div.muted', {}, fallo ? `Último aviso: ${fallo.lastError}` : '');
   const items = tests.map((t) => {
     const pts = points.filter((p) => p.testId === t.id);
     const colors = { verde: 0, amarillo: 0, rojo: 0 };
@@ -31,10 +33,11 @@ export async function mount(el) {
     pend ? h('div.banner.amarillo', {}, `Pendiente por subir: ${pend} `,
       h('button.btn', { type: 'button', style: { marginLeft: '8px', minHeight: '40px' }, onclick: async () => {
         toast('Sincronizando…');
-        const r = await syncAll();
-        toast(r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir` : 'Todo está en Drive'), r.error ? 'rojo' : 'verde');
-        mount(el);
-      } }, 'Subir ahora')) : null,
+        avance.textContent = 'Subiendo… deje la app abierta y la pantalla encendida.';
+        const r = await syncAll({ todo: true });
+        toast(r.error || (r.pendientes ? `Quedan ${r.pendientes} por subir` : 'Todo está en Drive'), r.error || r.pendientes ? 'rojo' : 'verde');
+        if (el.contains(avance)) mount(el);
+      } }, 'Subir ahora'), avance) : null,
     h('a.btn.primary.big', { href: '#/vhf/prueba/nueva' }, '+ Nueva prueba'),
     h('section.card', {},
       h('h2', {}, 'Pruebas en este celular'),
