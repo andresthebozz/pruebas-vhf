@@ -2,7 +2,7 @@
 // pánico / GPS del radio, observación y evidencias (fotos, videos).
 import { h, fill, field, toast, setTitle, qualityPicker, confirmDialog, confirmarPendientes } from './components.js';
 import { fotosFaltantes, USOS_INFORME } from '../reports/rows.js';
-import { get, getSetting, setSetting, byTest } from '../db.js';
+import { get, byTest } from '../db.js';
 import { newPoint, normalizeDbm, nextPointNumber, measurementLabels } from '../model.js';
 import { parseDMS, formatDMS, compareFixes, puntoConMismasCoords } from '../coords.js';
 import { getFix, accuracyWarning } from '../gps.js';
@@ -36,8 +36,7 @@ export async function mount(el, { id, pid }) {
   const test = await get('tests', id);
   if (!test) { location.hash = '#/vhf'; return; }
   const isNew = pid === 'nuevo';
-  const last = await getSetting('ultimoNumero', null);
-  const point = isNew ? newPoint(test, nextPointNumber(last)) : await get('points', pid);
+  const point = isNew ? newPoint(test, nextPointNumber(await byTest('points', id))) : await get('points', pid);
   if (!point) { location.hash = `#/vhf/prueba/${id}`; return; }
   const th = await thresholds();
   setTitle(isNew ? 'Nuevo punto' : `Punto ${point.numero}`, `#/vhf/prueba/${id}`);
@@ -45,6 +44,9 @@ export async function mount(el, { id, pid }) {
   // --- identificación
   const numero = h('input', { type: 'number', inputmode: 'numeric', value: point.numero });
   const nombre = h('input', { value: point.nombre, placeholder: 'Ej.: Estación Mangos' });
+  // Photos carry the number and name in their stamp and file name: keep both up to date while typing.
+  numero.addEventListener('input', () => { const n = parseInt(numero.value, 10); if (Number.isFinite(n)) point.numero = n; });
+  nombre.addEventListener('input', () => { point.nombre = nombre.value.trim(); });
 
   // --- GPS celular
   const phoneInfo = h('div.kv', {});
@@ -180,8 +182,6 @@ export async function mount(el, { id, pid }) {
     point.gpsRadio = gpsRadio.checked;
     point.observacion = obs.value.trim();
     await savePoint(point);
-    const prev = await getSetting('ultimoNumero', null);
-    if (!Number.isFinite(prev) || point.numero > prev) await setSetting('ultimoNumero', point.numero);
     setLeaveGuard(null);
     toast(`Punto ${point.numero} guardado`, 'verde');
     import('../sync.js').then((m) => m.syncSoon());

@@ -94,8 +94,9 @@ export function normalizeDbm(input) {
   return mag === 0 ? 0 : -mag;
 }
 
-export function nextPointNumber(lastUsed) {
-  return Number.isFinite(lastUsed) ? lastUsed + 1 : 1;
+/** Number for a new point: each test counts on its own, from 1. */
+export function nextPointNumber(points) {
+  return Math.max(0, ...points.map((p) => p.numero).filter(Number.isFinite)) + 1;
 }
 
 export function siNo(v) {
